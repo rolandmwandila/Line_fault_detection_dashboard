@@ -1,0 +1,129 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<form class="live-filter-bar" method="get" data-live-filter-form>
+    <div class="live-filter-field">
+        <label for="filter-feeder">Feeder</label>
+        <select id="filter-feeder" name="feeder" data-filter-feeder>
+            <option value="">All feeders</option>
+            {% for feeder in feeders %}
+                <option value="{{ feeder.id }}" {% if selected_feeder == feeder.id|stringformat:'s' %}selected{% endif %}>{{ feeder.code }} &middot; {{ feeder.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="live-filter-field">
+        <label for="filter-device">Device</label>
+        <select id="filter-device" name="device" data-filter-device>
+            <option value="">All devices</option>
+            {% for device in devices %}
+                <option value="{{ device.id }}" data-feeder="{{ device.feeder_id|default:'' }}" {% if selected_device == device.id|stringformat:'s' %}selected{% endif %}>{{ device.name }} ({{ device.identifier }})</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="live-filter-field">
+        <label for="filter-range">Historical range</label>
+        <select id="filter-range" name="range" data-filter-range>
+            <option value="15" {% if selected_range == 15 %}selected{% endif %}>Last 15 minutes</option>
+            <option value="60" {% if selected_range == 60 %}selected{% endif %}>Last 1 hour</option>
+            <option value="360" {% if selected_range == 360 %}selected{% endif %}>Last 6 hours</option>
+            <option value="1440" {% if selected_range == 1440 %}selected{% endif %}>Last 24 hours</option>
+        </select>
+    </div>
+    <noscript><button type="submit" class="btn history-search">Apply</button></noscript>
+</form>
+
+<section class="alarm-panel report-card" aria-labelledby="alarm-panel-title">
+    <div class="alarm-panel-intro">
+        <h5 id="alarm-panel-title">Alarm Panel</h5>
+        <p>Current live alarm status and recent events.</p>
+    </div>
+    <div class="alert alert-success" id="live-alarm" role="alert">No active alarm.</div>
+    <div class="alarm-panel-events">
+        <h6>Recent Events</h6>
+        <ul class="list-group" id="live-events">
+            <li class="list-group-item">Waiting for live telemetry...</li>
+        </ul>
+    </div>
+</section>
+
+<div class="gauge-grid gauge-grid-row1">
+    <div class="gauge-card">
+        <h6>Voltage (R)</h6>
+        <div class="gauge-svg-wrap" data-gauge="voltage-r" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_r_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Voltage (Y)</h6>
+        <div class="gauge-svg-wrap" data-gauge="voltage-y" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_y_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Voltage (B)</h6>
+        <div class="gauge-svg-wrap" data-gauge="voltage-b" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_b_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Avg Load</h6>
+        <div class="gauge-svg-wrap" data-gauge="avg-load" data-gauge-min="0" data-gauge-max="100" data-gauge-value="{{ avg_load|default:'0' }}"></div>
+        <span class="gauge-caption">Average over selected range</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Total Load</h6>
+        <div class="gauge-svg-wrap" data-gauge="total-load" data-gauge-min="0" data-gauge-max="100" data-gauge-value="{{ latest_reading.system_load|default:'0' }}"></div>
+        <span class="gauge-caption">Current system load</span>
+    </div>
+    <div class="gauge-card readout-card">
+        <h6>Energy</h6>
+        <div class="readout-value" id="live-energy">{{ latest_reading.energy_kwh|floatformat:3|default:'--' }}</div>
+        <span class="gauge-caption">kWh this reading</span>
+    </div>
+</div>
+
+<div class="gauge-grid gauge-grid-row2">
+    <div class="gauge-card">
+        <h6>Current (R)</h6>
+        <div class="gauge-svg-wrap" data-gauge="current-r" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_r_current|default:'0' }}"></div>
+        <span class="gauge-caption">Rated max 50 A</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Current (Y)</h6>
+        <div class="gauge-svg-wrap" data-gauge="current-y" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_y_current|default:'0' }}"></div>
+        <span class="gauge-caption">Rated max 50 A</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Current (B)</h6>
+        <div class="gauge-svg-wrap" data-gauge="current-b" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_b_current|default:'0' }}"></div>
+        <span class="gauge-caption">Rated max 50 A</span>
+    </div>
+    <div class="gauge-card">
+        <h6>Frequency</h6>
+        <div class="gauge-svg-wrap" data-gauge="frequency" data-gauge-min="48" data-gauge-max="52" data-gauge-value="{{ latest_reading.frequency|default:'50' }}"></div>
+        <span class="gauge-caption">Nominal 49.5&ndash;50.5 Hz</span>
+    </div>
+    <div class="gauge-card readout-card">
+        <h6>Active Power</h6>
+        <div class="readout-value" id="live-power">{{ latest_reading.active_power|floatformat:1|default:'--' }}</div>
+        <span class="gauge-caption">Real-time kW</span>
+    </div>
+    <div class="gauge-card readout-card">
+        <h6>Power Factor</h6>
+        <div class="readout-value" id="live-pf">{{ latest_reading.power_factor|floatformat:2|default:'--' }}</div>
+        <span class="gauge-caption">Target &ge; 0.90</span>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+{{ history_json|json_script:"live-history-data" }}
+<script>
+    window.FaultWatch = window.FaultWatch || {};
+    window.FaultWatch.liveBootstrap = {
+        history: JSON.parse(document.getElementById('live-history-data').textContent),
+        selectedFeeder: "{{ selected_feeder|default_if_none:'' }}",
+        selectedDevice: "{{ selected_device|default_if_none:'' }}"
+    };
+</script>
+<script src="{% static 'monitoring/js/live_monitoring.js' %}"></script>
+{% endblock %}

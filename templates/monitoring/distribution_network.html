@@ -1,0 +1,441 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<!-- ========================= PAGE HEADER / TOOLBAR ========================= -->
+<div class="workspace-heading">
+    <div>
+        <h1>Distribution Network</h1>
+        <p>Feeder topology, live line health and geographic layout from {{ substation.name|default:'the substation' }}.</p>
+    </div>
+    <div class="net-toolbar">
+        <div class="live-filter-field">
+            <label>Focus Feeder</label>
+            <select onchange="if (this.value) { window.location.search = '?feeder=' + this.value; } else { window.location.search = ''; }">
+                <option value="">All feeders</option>
+                {% for f in feeders %}
+                    <option value="{{ f.id }}" {% if selected_feeder.id == f.id %}selected{% endif %}>{{ f.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <a href="{% url 'monitoring:fault_history' %}" class="btn btn-outline-custom"><i class="bi bi-clock-history"></i> Fault History</a>
+    </div>
+</div>
+
+<!-- ========================= KPI STRIP ========================= -->
+<div class="kpi-grid net-kpi-grid">
+    <div class="kpi-card">
+        <div class="kpi-card-top"><i class="bi bi-signpost-split"></i></div>
+        <span class="kpi-label">Total Feeders</span>
+        <strong class="kpi-value">{{ network_kpis.total_feeders|default:'--' }}</strong>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-card-top"><i class="bi bi-check-circle"></i></div>
+        <span class="kpi-label">Feeders Online</span>
+        <strong class="kpi-value">{{ network_kpis.online_feeders|default:'--' }}</strong>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-card-top"><i class="bi bi-rulers"></i></div>
+        <span class="kpi-label">Total Length</span>
+        <strong class="kpi-value">{{ network_kpis.total_length_km|default:'--' }}<span class="kpi-unit">km</span></strong>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-card-top"><i class="bi bi-grid-3x3-gap"></i></div>
+        <span class="kpi-label">Sections Monitored</span>
+        <strong class="kpi-value">{{ network_kpis.sections_monitored|default:'--' }}</strong>
+    </div>
+    <div class="kpi-card kpi-fault">
+        <div class="kpi-card-top"><i class="bi bi-exclamation-triangle"></i></div>
+        <span class="kpi-label">Active Faults</span>
+        <strong class="kpi-value">{{ network_kpis.active_faults|default:'0' }}</strong>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-card-top"><i class="bi bi-hdd-network"></i></div>
+        <span class="kpi-label">Devices Online</span>
+        <strong class="kpi-value">{{ network_kpis.devices_online|default:'--' }}<span class="kpi-unit">/{{ network_kpis.devices_total|default:'--' }}</span></strong>
+    </div>
+</div>
+
+<!-- ========================= FEEDER DETAIL + MAP/LIST ========================= -->
+<div class="net-main-grid">
+    <!-- Left: selected feeder detail -->
+    <div class="card net-detail-card">
+        <div class="card-body">
+            <div class="net-feeder-header">
+                <div class="net-feeder-title">
+                    <h5>{{ selected_feeder.name|default:'Select a feeder' }}</h5>
+                    {% if selected_feeder.status == 'fault' %}
+                        <span class="severity-badge severity-critical">Fault</span>
+                    {% elif selected_feeder.status == 'offline' %}
+                        <span class="severity-badge severity-offline">Offline</span>
+                    {% else %}
+                        <span class="severity-badge severity-ok">Healthy</span>
+                    {% endif %}
+                </div>
+                <small class="text-muted">Last updated {{ selected_feeder.last_updated|date:'H:i:s'|default:'--' }}</small>
+            </div>
+
+            <div class="net-feeder-meta">
+                <div>
+                    <strong>{{ selected_feeder.length_km|default:'--' }} km</strong>
+                    <span>Length</span>
+                </div>
+                <div>
+                    <strong>{{ selected_feeder.load_pct|floatformat:1|default:'--' }}%</strong>
+                    <span>Load</span>
+                </div>
+                <div>
+                    <strong>{{ selected_feeder.voltage|floatformat:1|default:'--' }} V</strong>
+                    <span>Voltage</span>
+                </div>
+                <div>
+                    <strong>{{ selected_feeder.current|floatformat:1|default:'--' }} A</strong>
+                    <span>Current</span>
+                </div>
+                <div>
+                    <strong>{{ selected_feeder.power|floatformat:1|default:'--' }} kW</strong>
+                    <span>Power</span>
+                </div>
+            </div>
+
+            <!-- Line diagram for the selected feeder's sections -->
+            <div class="distribution-diagram">
+                <div class="distribution-track">
+                    <div class="dist-node">
+                        <div class="dist-node-icon"><i class="bi bi-building"></i></div>
+                        <div class="dist-node-label">Substation<br>0 km</div>
+                    </div>
+
+                    {% for section in selected_feeder.sections %}
+                        <div class="dist-segment{% if section.status == 'fault' %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec {{ forloop.counter }} &middot; {{ section.distance_km|default:2 }} km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if section.status == 'fault' %} is-fault{% endif %}" title="Section {{ forloop.counter }} monitoring point &middot; {% if section.status == 'fault' %}Fault{% else %}Healthy{% endif %}"></div>
+                    {% empty %}
+                        <div class="dist-segment">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">No section data</span>
+                        </div>
+                    {% endfor %}
+
+                    <div class="dist-node is-end">
+                        <div class="dist-node-icon"><i class="bi bi-houses"></i></div>
+                        <div class="dist-node-label">End of Line<br>{{ selected_feeder.length_km|default:'--' }} km</div>
+                    </div>
+                </div>
+
+                <div class="distribution-legend">
+                    <span><i class="is-ok"></i> Healthy section</span>
+                    <span><i class="is-fault"></i> Fault &middot; power blocked</span>
+                    <span><i class="swatch phase-r"></i> Phase R</span>
+                    <span><i class="swatch phase-y"></i> Phase Y</span>
+                    <span><i class="swatch phase-b"></i> Phase B</span>
+                    <span><i class="swatch neutral"></i> Neutral</span>
+                </div>
+            </div>
+
+            <!-- Section-by-section table -->
+            <div class="net-section-table-wrap">
+                <h6>Section Breakdown</h6>
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th>Section</th>
+                            <th>Distance</th>
+                            <th>Status</th>
+                            <th>Voltage</th>
+                            <th>Current</th>
+                            <th>Last Update</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for section in selected_feeder.sections %}
+                            <tr>
+                                <td>Section {{ forloop.counter }}</td>
+                                <td>{{ section.distance_km|default:2 }} km</td>
+                                <td>
+                                    {% if section.status == 'fault' %}
+                                        <span class="severity-badge severity-critical">Fault</span>
+                                    {% else %}
+                                        <span class="severity-badge severity-ok">Healthy</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ section.voltage|floatformat:1|default:'--' }} V</td>
+                                <td>{{ section.current|floatformat:2|default:'--' }} A</td>
+                                <td>{{ section.last_updated|date:'H:i:s'|default:'--' }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="6" class="history-empty">No section telemetry available.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: map + feeder list -->
+    <div class="net-side-col">
+        <div class="card net-map-card">
+            <div class="card-body">
+                <div class="section-heading">
+                    <div>
+                        <h5 class="card-title mb-0">Feeder Map</h5>
+                        <small class="text-muted">Geographic layout from {{ substation.name|default:'substation' }}</small>
+                    </div>
+                    <i class="bi bi-geo-alt text-muted"></i>
+                </div>
+                <div id="feeder-map" class="net-map-wrap mt-3" data-selected-feeder="{{ selected_feeder.id|default:'' }}">
+                    <div class="net-map-fallback" data-map-fallback>
+                        <i class="bi bi-geo-alt" style="font-size:22px;"></i>
+                        Map will render once a valid Google Maps API key is configured.
+                    </div>
+                </div>
+                <div class="distribution-legend net-map-legend">
+                    <span><i class="is-substation"></i> Substation</span>
+                    <span><i class="is-ok"></i> Healthy feeder</span>
+                    <span><i class="is-fault"></i> Fault detected</span>
+                    <span><i class="is-offline"></i> Offline</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card net-feeder-list-card">
+            <div class="card-body">
+                <div class="section-heading">
+                    <div>
+                        <h5 class="card-title mb-0">Feeders</h5>
+                        <small class="text-muted">{{ feeders|length|default:0 }} on this substation</small>
+                    </div>
+                    <i class="bi bi-list-ul text-muted"></i>
+                </div>
+                <div class="net-list-search mt-3">
+                    <i class="bi bi-search"></i>
+                    <input type="text" placeholder="Search feeders..." data-feeder-search oninput="window.FaultWatch && window.FaultWatch.filterFeederList(this.value)">
+                </div>
+                <div class="net-feeder-list" data-feeder-list>
+                    {% for f in feeders %}
+                        <a href="?feeder={{ f.id }}"
+                           class="net-feeder-item status-{{ f.status }}{% if selected_feeder.id == f.id %} is-active{% endif %}"
+                           data-feeder-name="{{ f.name|lower }}">
+                            <span class="status-dot"></span>
+                            <span class="net-feeder-item-body">
+                                <strong>{{ f.name }}</strong>
+                                <span>{{ f.length_km|default:'--' }} km &middot; {{ f.load_pct|floatformat:0|default:'--' }}% load</span>
+                            </span>
+                            <i class="bi bi-chevron-right"></i>
+                        </a>
+                    {% empty %}
+                        <p class="text-muted">No feeders configured for this substation yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========================= DEVICES + RECENT EVENTS ========================= -->
+<div class="dash-row net-bottom-row">
+    <div class="card h-100">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Monitoring Points</h5>
+                    <small class="text-muted">Reclosers &amp; sensors on {{ selected_feeder.name|default:'this feeder' }}</small>
+                </div>
+                <i class="bi bi-cpu text-muted"></i>
+            </div>
+            <div class="net-device-table-wrap mt-3">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th>Device</th>
+                            <th>Type</th>
+                            <th>Section</th>
+                            <th>Status</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for device in selected_feeder.devices %}
+                            <tr>
+                                <td>{{ device.id }}</td>
+                                <td>{{ device.type|default:'Sensor' }}</td>
+                                <td>{{ device.section|default:'--' }}</td>
+                                <td>
+                                    {% if device.status == 'offline' %}
+                                        <span class="severity-badge severity-offline">Offline</span>
+                                    {% elif device.status == 'fault' %}
+                                        <span class="severity-badge severity-critical">Fault</span>
+                                    {% else %}
+                                        <span class="severity-badge severity-ok">Online</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ device.last_seen|date:'H:i:s'|default:'--' }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="5" class="history-empty">No devices reporting for this feeder.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card h-100">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Recent Fault Events</h5>
+                    <small class="text-muted">{{ selected_feeder.name|default:'This feeder' }} &middot; latest activity</small>
+                </div>
+                <a href="{% url 'monitoring:fault_history' %}" class="btn btn-sm btn-outline-custom">View all</a>
+            </div>
+            <ul class="event-feed mt-3">
+                {% for event in selected_feeder.events %}
+                    <li class="event-item level-{{ event.level }}">
+                        <span class="event-dot"></span>
+                        <div>
+                            <p>{{ event.message }}</p>
+                            <time>{{ event.timestamp|date:'H:i:s' }}</time>
+                        </div>
+                    </li>
+                {% empty %}
+                    <li class="event-empty">No recent events on this feeder.</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ feeders_geojson|json_script:"feeders-geo-data" }}
+{{ substation|json_script:"substation-data" }}
+<script>
+    window.FaultWatch = window.FaultWatch || {};
+
+    // Simple client-side filter for the feeder list — no reload needed.
+    window.FaultWatch.filterFeederList = function (query) {
+        query = (query || '').trim().toLowerCase();
+        document.querySelectorAll('[data-feeder-list] [data-feeder-name]').forEach(function (item) {
+            var match = item.getAttribute('data-feeder-name').indexOf(query) !== -1;
+            item.style.display = match ? '' : 'none';
+        });
+    };
+
+    window.FaultWatch.initFeederMap = function () {
+        var mapEl = document.getElementById('feeder-map');
+        if (!mapEl || typeof google === 'undefined' || !google.maps) { return; }
+        var fallback = mapEl.querySelector('[data-map-fallback]');
+        if (fallback) { fallback.remove(); }
+
+        var substation = JSON.parse(document.getElementById('substation-data').textContent || 'null') || {};
+        var feeders = JSON.parse(document.getElementById('feeders-geo-data').textContent || '[]');
+        var selectedId = mapEl.getAttribute('data-selected-feeder');
+
+        var statusColor = { ok: '#16a34a', fault: '#e8503f', offline: '#6b7d76' };
+
+        var center = (substation.lat && substation.lng)
+            ? { lat: substation.lat, lng: substation.lng }
+            : { lat: 0, lng: 0 };
+
+        var map = new google.maps.Map(mapEl, {
+            center: center,
+            zoom: 13,
+            disableDefaultUI: false,
+            streetViewControl: false,
+            mapTypeControl: false,
+            styles: [{ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] }]
+        });
+
+        if (substation.lat && substation.lng) {
+            new google.maps.Marker({
+                position: center,
+                map: map,
+                title: substation.name || 'Substation',
+                icon: {
+                    path: google.maps.SymbolPath.CIRCLE,
+                    scale: 9,
+                    fillColor: '#0d3b2c',
+                    fillOpacity: 1,
+                    strokeColor: '#fff',
+                    strokeWeight: 2
+                }
+            });
+        }
+
+        var bounds = new google.maps.LatLngBounds();
+        if (substation.lat && substation.lng) { bounds.extend(center); }
+        var focusBounds = new google.maps.LatLngBounds();
+
+        feeders.forEach(function (feeder) {
+            if (!feeder.path || !feeder.path.length) { return; }
+            var isSelected = String(feeder.id) === String(selectedId);
+            var path = feeder.path.map(function (pt) { return { lat: pt[0], lng: pt[1] }; });
+
+            var polyline = new google.maps.Polyline({
+                path: path,
+                strokeColor: statusColor[feeder.status] || statusColor.ok,
+                strokeOpacity: isSelected ? 1 : 0.55,
+                strokeWeight: isSelected ? 5 : 3,
+                map: map
+            });
+
+            var infoWindow = new google.maps.InfoWindow({
+                content: '<strong>' + feeder.name + '</strong><br>' +
+                    'Status: ' + feeder.status + '<br>' +
+                    (feeder.load_pct !== undefined ? 'Load: ' + feeder.load_pct + '%' : '')
+            });
+            polyline.addListener('click', function (evt) {
+                infoWindow.setPosition(evt.latLng);
+                infoWindow.open(map);
+            });
+
+            path.forEach(function (pt) {
+                bounds.extend(pt);
+                if (isSelected) { focusBounds.extend(pt); }
+            });
+
+            (feeder.faults || []).forEach(function (fault) {
+                if (fault.lat === undefined || fault.lng === undefined) { return; }
+                new google.maps.Marker({
+                    position: { lat: fault.lat, lng: fault.lng },
+                    map: map,
+                    title: 'Fault — ' + (fault.label || feeder.name),
+                    icon: {
+                        path: google.maps.SymbolPath.CIRCLE,
+                        scale: 7,
+                        fillColor: statusColor.fault,
+                        fillOpacity: 1,
+                        strokeColor: '#fff',
+                        strokeWeight: 2
+                    }
+                });
+            });
+        });
+
+        if (!focusBounds.isEmpty()) {
+            map.fitBounds(focusBounds);
+        } else if (!bounds.isEmpty()) {
+            map.fitBounds(bounds);
+        }
+    };
+
+    // Google Maps' callback param needs a plain global function name.
+    window.initFeederMap = function () { window.FaultWatch.initFeederMap(); };
+</script>
+{% if GOOGLE_MAPS_API_KEY %}
+<script src="https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY }}&callback=initFeederMap&loading=async" async defer></script>
+{% endif %}
+{% endblock %}

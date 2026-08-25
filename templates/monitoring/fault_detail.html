@@ -1,0 +1,126 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<a class="fault-detail-back" href="{% url 'monitoring:fault_history' %}"><i class="bi bi-arrow-left"></i> Back to fault history</a>
+
+<section class="fault-detail-header">
+    <div>
+        <h1 class="page-title">{{ fault.fault_id }}</h1>
+        <p class="text-muted">
+            {{ fault.fault_type|default:'Unclassified fault' }} on {{ device.name }}
+            {% if device.feeder %} &middot; {{ device.feeder.code }} ({{ device.feeder.name }}){% endif %}
+        </p>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        {% if fault.severity %}<span class="severity-badge severity-{{ fault.severity }}">{{ fault.get_severity_display }}</span>{% endif %}
+        <span class="history-status {% if fault.fault_status %}is-active{% else %}is-cleared{% endif %}">{% if fault.fault_status %}Active{% else %}Cleared{% endif %}</span>
+    </div>
+</section>
+
+<div class="fault-detail-grid">
+    <div class="report-card">
+        <h5>Fault Description</h5>
+        <p class="fault-detail-text">
+            A {{ fault.fault_type|default:'fault' }} was detected on {{ device.name }}
+            {% if fault.fault_location %}at {{ fault.fault_location }}{% endif %}
+            {% if fault.fault_distance %}, approximately {{ fault.fault_distance|floatformat:2 }} km from the monitoring point{% endif %}.
+        </p>
+
+        <div class="fault-detail-facts">
+            <div class="fault-fact"><span>Date / Time</span><strong>{{ fault.timestamp|date:'d M Y H:i:s' }}</strong></div>
+            <div class="fault-fact"><span>Location</span><strong>{{ fault.fault_location|default:'—' }}</strong></div>
+            <div class="fault-fact"><span>Distance</span><strong>{{ fault.fault_distance|floatformat:2|default:'—' }} km</strong></div>
+            <div class="fault-fact"><span>Duration</span><strong>{% if resolved_duration_seconds %}{{ resolved_duration_seconds|floatformat:0 }}s{% else %}Ongoing{% endif %}</strong></div>
+        </div>
+
+        <hr class="my-4">
+        <h6 class="text-uppercase text-muted small fw-bold">Root Cause</h6>
+        <p class="fault-detail-text">{{ fault.root_cause|default:'Root cause not yet recorded for this event.' }}</p>
+
+        <h6 class="text-uppercase text-muted small fw-bold mt-4">Suggested Corrective Action</h6>
+        <p class="fault-detail-text">{{ fault.corrective_action|default:'No corrective action recorded.' }}</p>
+    </div>
+
+    <div class="report-card">
+        <h5>Timeline</h5>
+        <p class="text-muted">Readings from {{ device.name }} in the 30 minutes surrounding this event.</p>
+        <div class="fault-timeline-chart-wrap">
+            <canvas id="fault-timeline-chart"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="report-card mb-4">
+    <h5>Before &amp; After Comparison</h5>
+    <p class="text-muted">Nearest normal readings immediately before and after the fault.</p>
+    <div class="fault-compare-grid">
+        <div class="fault-compare-card">
+            <h6>Voltage (R/Y/B)</h6>
+            <div class="d-flex justify-content-between">
+                <div>
+                    <small class="text-muted d-block">Before</small>
+                    <strong>{% if before %}{{ before.phase_r_voltage|floatformat:1 }}/{{ before.phase_y_voltage|floatformat:1 }}/{{ before.phase_b_voltage|floatformat:1 }} V{% else %}No prior reading{% endif %}</strong>
+                </div>
+                <div class="text-end">
+                    <small class="text-muted d-block">After</small>
+                    <strong>{% if after %}{{ after.phase_r_voltage|floatformat:1 }}/{{ after.phase_y_voltage|floatformat:1 }}/{{ after.phase_b_voltage|floatformat:1 }} V{% else %}Not yet cleared{% endif %}</strong>
+                </div>
+            </div>
+        </div>
+        <div class="fault-compare-card">
+            <h6>Current (R/Y/B)</h6>
+            <div class="d-flex justify-content-between">
+                <div>
+                    <small class="text-muted d-block">Before</small>
+                    <strong>{% if before %}{{ before.phase_r_current|floatformat:1 }}/{{ before.phase_y_current|floatformat:1 }}/{{ before.phase_b_current|floatformat:1 }} A{% else %}No prior reading{% endif %}</strong>
+                </div>
+                <div class="text-end">
+                    <small class="text-muted d-block">After</small>
+                    <strong>{% if after %}{{ after.phase_r_current|floatformat:1 }}/{{ after.phase_y_current|floatformat:1 }}/{{ after.phase_b_current|floatformat:1 }} A{% else %}Not yet cleared{% endif %}</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="report-card">
+    <h5>Raw Reading</h5>
+    <p class="text-muted">Full measurement captured at the time of this fault.</p>
+    <div class="fault-detail-facts">
+        <div class="fault-fact"><span>Frequency</span><strong>{{ fault.frequency|floatformat:2 }} Hz</strong></div>
+        <div class="fault-fact"><span>Power Factor</span><strong>{{ fault.power_factor|floatformat:2 }}</strong></div>
+        <div class="fault-fact"><span>Active Power</span><strong>{{ fault.active_power|floatformat:1 }} kW</strong></div>
+        <div class="fault-fact"><span>System Load</span><strong>{{ fault.system_load|floatformat:1 }}%</strong></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ timeline_json|json_script:"fault-timeline-data" }}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const canvas = document.getElementById('fault-timeline-chart');
+    if (!canvas) return;
+    const rows = JSON.parse(document.getElementById('fault-timeline-data').textContent);
+    const labels = rows.map(r => r.time);
+    new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+                { label: 'Voltage R', data: rows.map(r => r.voltage), borderColor: '#0d6efd', backgroundColor: 'transparent', pointRadius: 2, tension: 0.25, yAxisID: 'y' },
+                { label: 'Current R', data: rows.map(r => r.current), borderColor: '#f5b400', backgroundColor: 'transparent', pointRadius: 2, tension: 0.25, yAxisID: 'y1' },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: { position: 'left', title: { display: true, text: 'Voltage (V)' } },
+                y1: { position: 'right', title: { display: true, text: 'Current (A)' }, grid: { drawOnChartArea: false } },
+            },
+        },
+    });
+});
+</script>
+{% endblock %}

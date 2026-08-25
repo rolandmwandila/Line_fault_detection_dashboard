@@ -1,0 +1,43 @@
+<header class="app-topbar">
+    <div class="topbar-context">
+        <button class="shell-control" type="button" data-sidebar-toggle aria-label="Collapse navigation"><i class="bi bi-layout-sidebar-inset"></i></button>
+        <div>
+            <nav class="breadcrumb-line" aria-label="Breadcrumb"><span>Operations</span><i class="bi bi-chevron-right"></i><strong data-page-label>Dashboard</strong></nav>
+            <div class="topbar-line">Blantyre North Distribution Feeder <span>· 0.4kV Three-Phase</span></div>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <div class="topbar-clock" data-live-clock><strong>{{ current_time }}</strong><span>{{ current_date }}</span></div>
+
+        <div class="notification-wrap">
+            <button class="header-icon-button" type="button" data-notification-toggle aria-haspopup="true" aria-expanded="false" aria-label="Notifications">
+                <i class="bi bi-bell"></i>
+                <b data-notification-count{% if not global_notifications %} hidden{% endif %}>{{ global_notifications|length }}</b>
+            </button>
+            <div class="notification-panel" data-notification-panel hidden>
+                <div class="notification-panel-header">Recent events</div>
+                <ul class="notification-list" data-notification-list>
+                    {% for note in global_notifications %}
+                        <li class="notification-item level-{{ note.level }}">
+                            <span class="notification-dot"></span>
+                            <div>
+                                <p>{{ note.message }}</p>
+                                <time>{{ note.timestamp|date:'H:i:s' }}</time>
+                            </div>
+                        </li>
+                    {% empty %}
+                        <li class="notification-empty">No recent events.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle dark mode">
+            <i class="bi bi-moon-stars" data-theme-icon-dark></i>
+            <i class="bi bi-sun" data-theme-icon-light></i>
+        </button>
+
+        <!-- <div class="system-health" data-health-badge="{{ global_system_health }}"><span></span><span data-health-label>{% if global_system_health == 'critical' %}Fault active{% elif global_system_health == 'warning' %}Attention needed{% else %}System healthy{% endif %}</span></div> -->
+        <div class="operator-profile"><span>OP</span><div><strong>Operator</strong><small>Control room</small></div></div>
+    </div>
+</header>

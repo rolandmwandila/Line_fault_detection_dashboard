@@ -1,0 +1,21 @@
+from django.urls import path
+
+from . import views
+
+app_name = 'monitoring'
+
+urlpatterns = [
+    path('', views.dashboard, name='dashboard'),
+    path('live/', views.live_monitoring, name='live_monitoring'),
+    path('network/', views.distribution_network, name='distribution_network'),
+    path('history/', views.fault_history, name='fault_history'),
+    path('history/<int:pk>/', views.fault_detail, name='fault_detail'),
+    path('history/export/', views.export_faults_csv, name='export_faults_csv'),
+    path('reports/', views.reports_view, name='reports'),
+    path('reports/export/', views.export_reports_csv, name='export_reports_csv'),
+    path('reports/export/pdf/', views.export_reports_pdf, name='export_reports_pdf'),
+    path('api/readings/', views.SensorReadingCreateAPIView.as_view(), name='api_readings'),
+    path('api/dashboard/', views.DashboardAPIView.as_view(), name='api_dashboard'),
+    path('api/live/history/', views.LiveHistoryAPIView.as_view(), name='api_live_history'),
+    path('api/live/snapshot/', views.LiveSnapshotAPIView.as_view(), name='api_live_snapshot'),
+]

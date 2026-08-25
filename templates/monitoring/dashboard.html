@@ -1,0 +1,473 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<!-- ========================= HERO HEALTH BANNER ========================= -->
+<div class="hero-banner hero-{{ system_health }}" data-hero-banner>
+    <div class="hero-banner-main">
+        <div class="hero-banner-top">
+            <span class="hero-banner-kicker">System Status</span>
+            <div class="live-light" role="status" aria-label="Live">
+                <span class="live-light-dot"></span>
+                <span class="live-light-label">Live</span>
+            </div>
+        </div>
+        <h1 class="hero-banner-title" data-hero-title>
+            {% if system_health == 'critical' %}
+                Fault Active
+            {% elif system_health == 'warning' %}
+                Attention Needed
+            {% else %}
+                All Feeders Operating Normally
+            {% endif %}
+        </h1>
+        <p class="hero-banner-sub" data-hero-sub>
+            {% if system_health == 'critical' %}
+                {{ active_faults }} active fault{{ active_faults|pluralize }} detected on the distribution line &middot; last reading {{ latest_reading.timestamp|date:'H:i:s' }}
+            {% elif system_health == 'warning' %}
+                {{ offline_devices }} device{{ offline_devices|pluralize }} offline &middot; grid running in a degraded state
+            {% else %}
+                Live feeder health and fault analytics for the active distribution line.
+            {% endif %}
+        </p>
+        <div class="hero-banner-stats">
+            <div class="hero-stat">
+                <span class="hero-stat-label">Feeders</span>
+                <strong data-kpi="active_feeders">{{ active_feeders }}</strong>
+                <small>/{{ total_feeders }} online</small>
+            </div>
+            <div class="hero-stat-divider"></div>
+            <div class="hero-stat">
+                <span class="hero-stat-label">Devices</span>
+                <strong data-kpi="online_devices">{{ online_devices }}</strong>
+                <small>/{{ total_devices }} online</small>
+            </div>
+            <div class="hero-stat-divider"></div>
+            <div class="hero-stat">
+                <span class="hero-stat-label">Active faults</span>
+                <strong data-kpi="active_faults">{{ active_faults }}</strong>
+                <small>active now</small>
+            </div>
+            <div class="hero-stat-divider"></div>
+            <div class="hero-stat">
+                <span class="hero-stat-label">Faults today</span>
+                <strong data-kpi="faults_today">{{ faults_today }}</strong>
+                <small>recorded</small>
+            </div>
+            <div class="hero-stat-divider"></div>
+            <div class="hero-stat">
+                <span class="hero-stat-label">Last update</span>
+                <strong data-kpi="latest_timestamp">{{ latest_reading.timestamp|date:'H:i:s'|default:'--' }}</strong>
+                <small>local time</small>
+            </div>
+        </div>
+    </div>
+    <div class="hero-banner-side">
+        <div class="hero-side-card">
+            <span class="hero-side-label">System Health</span>
+            <span class="hero-side-value" data-kpi-text="system_health_label">
+                {% if system_health == 'critical' %}Fault Active{% elif system_health == 'warning' %}Degraded{% else %}Healthy{% endif %}
+            </span>
+        </div>
+        <div class="hero-side-card">
+            <span class="hero-side-label">Current Load</span>
+            <span class="hero-side-value">{{ latest_reading.system_load|floatformat:1|default:'--' }}<small>%</small></span>
+        </div>
+        <div class="hero-side-card">
+            <span class="hero-side-label">Active Power</span>
+            <span class="hero-side-value">{{ latest_reading.active_power|floatformat:1|default:'--' }}<small>kW</small></span>
+        </div>
+    </div>
+</div>
+
+<!-- ========================= DISTRIBUTION OVERVIEW + LIVE ELECTRICAL ========================= -->
+<div class="dash-row">
+    <div class="dash-col-wide">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="section-heading">
+                    <div>
+                        <h5 class="card-title mb-0">Distribution Network Overview</h5>
+                        <small class="text-muted">Substation to end-of-line &middot; 5 sections, 2&nbsp;km apart</small>
+                    </div>
+                    <i class="bi bi-diagram-3 text-muted"></i>
+                </div>
+
+                {% with fs=fault_section|default:0 %}
+                <div class="distribution-diagram">
+                    <div class="distribution-track">
+                        <div class="dist-node">
+                            <div class="dist-node-icon"><i class="bi bi-building"></i></div>
+                            <div class="dist-node-label">Substation<br>0 km</div>
+                        </div>
+
+                        <div class="dist-segment{% if fs == 1 %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec 1 &middot; 2 km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if fs == 1 %} is-fault{% endif %}" title="Section 1 monitoring point &middot; {% if fs == 1 %}Fault{% else %}Healthy{% endif %}"></div>
+
+                        <div class="dist-segment{% if fs == 2 %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec 2 &middot; 2 km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if fs == 2 %} is-fault{% endif %}" title="Section 2 monitoring point &middot; {% if fs == 2 %}Fault{% else %}Healthy{% endif %}"></div>
+
+                        <div class="dist-segment{% if fs == 3 %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec 3 &middot; 2 km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if fs == 3 %} is-fault{% endif %}" title="Section 3 monitoring point &middot; {% if fs == 3 %}Fault{% else %}Healthy{% endif %}"></div>
+
+                        <div class="dist-segment{% if fs == 4 %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec 4 &middot; 2 km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if fs == 4 %} is-fault{% endif %}" title="Section 4 monitoring point &middot; {% if fs == 4 %}Fault{% else %}Healthy{% endif %}"></div>
+
+                        <div class="dist-segment{% if fs == 5 %} is-fault{% endif %}">
+                            <div class="dist-conductors">
+                                <div class="dist-conductor phase-r"></div>
+                                <div class="dist-conductor phase-y"></div>
+                                <div class="dist-conductor phase-b"></div>
+                                <div class="dist-conductor neutral"></div>
+                            </div>
+                            <span class="dist-segment-label">Sec 5 &middot; 2 km</span>
+                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
+                        </div>
+                        <div class="dist-marker{% if fs == 5 %} is-fault{% endif %}" title="Section 5 monitoring point &middot; {% if fs == 5 %}Fault{% else %}Healthy{% endif %}"></div>
+
+                        <div class="dist-node is-end">
+                            <div class="dist-node-icon"><i class="bi bi-houses"></i></div>
+                            <div class="dist-node-label">End of Line<br>10 km</div>
+                        </div>
+                    </div>
+
+                    <div class="distribution-legend">
+                        <span><i class="is-ok"></i> Healthy section</span>
+                        <span><i class="is-fault"></i> Fault &middot; power blocked</span>
+                        <span><i class="swatch phase-r"></i> Phase R</span>
+                        <span><i class="swatch phase-y"></i> Phase Y</span>
+                        <span><i class="swatch phase-b"></i> Phase B</span>
+                        <span><i class="swatch neutral"></i> Neutral</span>
+                    </div>
+                </div>
+                {% endwith %}
+            </div>
+        </div>
+    </div>
+
+    <div class="dash-col-narrow">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="section-heading">
+                    <div>
+                        <h5 class="card-title mb-0">Voltage &amp; Current</h5>
+                        <small class="text-muted">Live readings</small>
+                    </div>
+                    <i class="bi bi-activity text-muted"></i>
+                </div>
+                <div class="live-electrical-wrap">
+                    <canvas id="voltage-current-chart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========================= PHASE SUMMARY + FAULT TYPES + LOAD TREND ========================= -->
+<div class="tri-row">
+    <div class="card">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Three-Phase Summary</h5>
+                    <small class="text-muted">Power, voltage &amp; current per phase</small>
+                </div>
+                <i class="bi bi-lightning-charge text-muted"></i>
+            </div>
+            <div class="phase-summary-grid">
+                <div class="phase-summary-row">
+                    <span class="phase-summary-tag phase-r">R</span>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_r.power|floatformat:2|default:'--' }}</strong>
+                        <span>kW</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_r.voltage|floatformat:1|default:'--' }}</strong>
+                        <span>Volts</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_r.current|floatformat:2|default:'--' }}</strong>
+                        <span>Amps</span>
+                    </div>
+                </div>
+                <div class="phase-summary-row">
+                    <span class="phase-summary-tag phase-y">Y</span>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_y.power|floatformat:2|default:'--' }}</strong>
+                        <span>kW</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_y.voltage|floatformat:1|default:'--' }}</strong>
+                        <span>Volts</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_y.current|floatformat:2|default:'--' }}</strong>
+                        <span>Amps</span>
+                    </div>
+                </div>
+                <div class="phase-summary-row">
+                    <span class="phase-summary-tag phase-b">B</span>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_b.power|floatformat:2|default:'--' }}</strong>
+                        <span>kW</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_b.voltage|floatformat:1|default:'--' }}</strong>
+                        <span>Volts</span>
+                    </div>
+                    <div class="phase-summary-metric">
+                        <strong>{{ phase_b.current|floatformat:2|default:'--' }}</strong>
+                        <span>Amps</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Fault Type Distribution</h5>
+                    <small class="text-muted">LG &middot; LL &middot; LLLG</small>
+                </div>
+                <i class="bi bi-pie-chart text-muted"></i>
+            </div>
+            <div class="fault-type-wrap">
+                <canvas id="fault-type-chart"></canvas>
+            </div>
+            <div class="fault-type-list">
+                <div class="fault-severity-row">
+                    <span class="fault-severity-dot is-critical"></span>
+                    <span>Line-to-Ground (LG)</span>
+                    <strong data-fault-type="lg">{{ fault_type_breakdown.lg|default:'--' }}</strong>
+                </div>
+                <div class="fault-severity-row">
+                    <span class="fault-severity-dot is-major"></span>
+                    <span>Line-to-Line (LL)</span>
+                    <strong data-fault-type="ll">{{ fault_type_breakdown.ll|default:'--' }}</strong>
+                </div>
+                <div class="fault-severity-row">
+                    <span class="fault-severity-dot is-minor"></span>
+                    <span>Triple-Line-to-Ground (LLLG)</span>
+                    <strong data-fault-type="lllg">{{ fault_type_breakdown.lllg|default:'--' }}</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Total Load Trend</h5>
+                    <small class="text-muted">Most recent samples</small>
+                </div>
+                <i class="bi bi-graph-up text-muted"></i>
+            </div>
+            <div class="load-trend-wrap">
+                <canvas id="total-load-chart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ load_trend|json_script:"load-trend-data" }}
+{{ frequency_trend|json_script:"frequency-trend-data" }}
+{{ voltage_trend|json_script:"voltage-trend-data" }}
+{{ current_trend|json_script:"current-trend-data" }}
+{{ energy_trend|json_script:"energy-trend-data" }}
+<script>
+    window.FaultWatch = window.FaultWatch || {};
+    window.FaultWatch.dashboardBootstrap = {
+        loadTrend: JSON.parse(document.getElementById('load-trend-data').textContent),
+        frequencyTrend: JSON.parse(document.getElementById('frequency-trend-data').textContent),
+        voltageTrend: JSON.parse(document.getElementById('voltage-trend-data').textContent),
+        currentTrend: JSON.parse(document.getElementById('current-trend-data').textContent),
+        energyTrend: JSON.parse(document.getElementById('energy-trend-data').textContent),
+        severityBreakdown: {
+            critical: {{ severity_breakdown.critical }},
+            major: {{ severity_breakdown.major }},
+            minor: {{ severity_breakdown.minor }}
+        },
+        faultTypeBreakdown: {
+            lg: {{ fault_type_breakdown.lg|default:0 }},
+            ll: {{ fault_type_breakdown.ll|default:0 }},
+            lllg: {{ fault_type_breakdown.lllg|default:0 }}
+        }
+    };
+
+    (function () {
+        // Normalizes trend entries that may arrive as raw numbers or
+        // as {timestamp, value} / {t, v} objects from the backend.
+        function toSeries(raw) {
+            raw = Array.isArray(raw) ? raw : [];
+            return raw.map(function (point, i) {
+                if (point && typeof point === 'object') {
+                    var label = point.timestamp || point.t || point.label || i;
+                    var value = point.value !== undefined ? point.value : (point.v !== undefined ? point.v : 0);
+                    return { label: label, value: value };
+                }
+                return { label: i, value: point };
+            });
+        }
+
+        // Normalizes a per-phase trend payload. Expected shape from the
+        // backend: {labels: [...], r: [...], y: [...], b: [...]}. Falls
+        // back gracefully if only a flat single-series array is sent (older
+        // format) by mapping it onto phase R so the chart still renders.
+        function toPhaseSeries(raw) {
+            if (raw && !Array.isArray(raw) && typeof raw === 'object') {
+                return {
+                    labels: raw.labels || raw.timestamps || [],
+                    r: raw.r || raw.R || [],
+                    y: raw.y || raw.Y || [],
+                    b: raw.b || raw.B || []
+                };
+            }
+            var flat = toSeries(raw);
+            return {
+                labels: flat.map(function (p) { return p.label; }),
+                r: flat.map(function (p) { return p.value; }),
+                y: [],
+                b: []
+            };
+        }
+
+        function renderWhenReady() {
+            if (typeof Chart === 'undefined') { return; }
+            var data = window.FaultWatch.dashboardBootstrap;
+
+            // --- Voltage & current live chart (all 3 phases, both quantities) ---
+            var vcEl = document.getElementById('voltage-current-chart');
+            if (vcEl) {
+                var v = toPhaseSeries(data.voltageTrend);
+                var c = toPhaseSeries(data.currentTrend);
+                var labels = v.labels.length ? v.labels : c.labels;
+
+                new Chart(vcEl, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            { label: 'Voltage R', data: v.r, borderColor: '#c94b3f', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Voltage Y', data: v.y, borderColor: '#f5b400', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Voltage B', data: v.b, borderColor: '#2f6fb0', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Current R', data: c.r, borderColor: '#c94b3f', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
+                            { label: 'Current Y', data: c.y, borderColor: '#f5b400', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
+                            { label: 'Current B', data: c.b, borderColor: '#2f6fb0', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        scales: {
+                            y: { type: 'linear', position: 'left', title: { display: true, text: 'Volts' } },
+                            y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Amps' } },
+                            x: { display: true }
+                        },
+                        plugins: {
+                            legend: { display: true, position: 'bottom', labels: { boxWidth: 10, font: { size: 9.5 } } },
+                            tooltip: { callbacks: {} }
+                        }
+                    }
+                });
+            }
+
+            // --- Fault type distribution donut ---
+            var ftEl = document.getElementById('fault-type-chart');
+            if (ftEl) {
+                new Chart(ftEl, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['LG', 'LL', 'LLLG'],
+                        datasets: [{
+                            data: [data.faultTypeBreakdown.lg, data.faultTypeBreakdown.ll, data.faultTypeBreakdown.lllg],
+                            backgroundColor: ['#e8503f', '#f5b400', '#16a34a'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '68%',
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            }
+
+            // --- Total load trend (compact) ---
+            var loadEl = document.getElementById('total-load-chart');
+            if (loadEl) {
+                var loadSeries = toSeries(data.loadTrend);
+                new Chart(loadEl, {
+                    type: 'line',
+                    data: {
+                        labels: loadSeries.map(function (p) { return p.label; }),
+                        datasets: [{
+                            label: 'Load (%)',
+                            data: loadSeries.map(function (p) { return p.value; }),
+                            borderColor: '#0d3b2c',
+                            backgroundColor: 'rgba(13,59,44,.08)',
+                            fill: true,
+                            tension: .35,
+                            pointRadius: 0,
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true } }
+                    }
+                });
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', renderWhenReady);
+        } else {
+            renderWhenReady();
+        }
+    })();
+</script>
+{% endblock %}

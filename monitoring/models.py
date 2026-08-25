@@ -1,0 +1,108 @@
+from django.db import models
+from django.utils import timezone
+
+# A device is considered "offline" if we haven't heard from it within this window.
+DEVICE_OFFLINE_THRESHOLD_SECONDS = 120
+
+
+class Feeder(models.Model):
+    """A distribution feeder / line segment that one or more devices report on."""
+
+    STATUS_ONLINE = 'online'
+    STATUS_OFFLINE = 'offline'
+    STATUS_MAINTENANCE = 'maintenance'
+    STATUS_CHOICES = [
+        (STATUS_ONLINE, 'Online'),
+        (STATUS_OFFLINE, 'Offline'),
+        (STATUS_MAINTENANCE, 'Maintenance'),
+    ]
+
+    name = models.CharField(max_length=120)
+    code = models.CharField(max_length=40, unique=True)
+    substation = models.CharField(max_length=120, blank=True)
+    rated_capacity_kva = models.FloatField(default=500.0)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ONLINE)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.code} - {self.name}'
+
+
+class Device(models.Model):
+    name = models.CharField(max_length=120)
+    identifier = models.CharField(max_length=120, unique=True)
+    location = models.CharField(max_length=120, blank=True)
+    is_active = models.BooleanField(default=True)
+    feeder = models.ForeignKey(
+        Feeder, on_delete=models.SET_NULL, null=True, blank=True, related_name='devices'
+    )
+    last_seen = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_online(self):
+        if not self.is_active or not self.last_seen:
+            return False
+        age = (timezone.now() - self.last_seen).total_seconds()
+        return age <= DEVICE_OFFLINE_THRESHOLD_SECONDS
+
+
+class SensorReading(models.Model):
+    SEVERITY_CRITICAL = 'critical'
+    SEVERITY_MAJOR = 'major'
+    SEVERITY_MINOR = 'minor'
+    SEVERITY_CHOICES = [
+        (SEVERITY_CRITICAL, 'Critical'),
+        (SEVERITY_MAJOR, 'Major'),
+        (SEVERITY_MINOR, 'Minor'),
+    ]
+
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='readings')
+    phase_r_voltage = models.FloatField()
+    phase_y_voltage = models.FloatField()
+    phase_b_voltage = models.FloatField()
+    phase_r_current = models.FloatField()
+    phase_y_current = models.FloatField()
+    phase_b_current = models.FloatField()
+    frequency = models.FloatField()
+    power_factor = models.FloatField()
+    active_power = models.FloatField()
+    system_load = models.FloatField()
+    # Energy consumed since the previous reading for this device, in kWh.
+    # Populated by integrating active_power over the sampling interval.
+    energy_kwh = models.FloatField(default=0.0)
+    fault_status = models.BooleanField(default=False)
+    fault_type = models.CharField(max_length=120, blank=True)
+    fault_distance = models.FloatField(null=True, blank=True)
+    fault_location = models.CharField(max_length=120, blank=True)
+    # Fault management fields (Phase 3). Only meaningful when fault_status
+    # is True; left blank/null otherwise.
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, blank=True)
+    cause = models.CharField(max_length=200, blank=True)
+    root_cause = models.TextField(blank=True)
+    corrective_action = models.TextField(blank=True)
+    # How long the fault persisted, in seconds. Populated once the fault
+    # clears; null while still active or for non-fault readings. Live
+    # ingestion doesn't compute this yet (would need a "fault cleared"
+    # event to close it out) — sample data fills it in directly.
+    duration_seconds = models.FloatField(null=True, blank=True)
+    timestamp = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-timestamp']
+        indexes = [
+            models.Index(fields=['-timestamp']),
+            models.Index(fields=['fault_status', '-timestamp']),
+        ]
+
+    def __str__(self):
+        return f"Reading {self.id} @ {self.timestamp:%Y-%m-%d %H:%M:%S}"
+
+    @property
+    def fault_id(self):
+        """Human-readable fault identifier used throughout the UI/exports."""
+        return f'FLT-{self.id:05d}'

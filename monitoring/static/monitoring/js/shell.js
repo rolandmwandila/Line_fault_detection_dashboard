@@ -1,0 +1,133 @@
+/**
+ * shell.js — cross-page application chrome.
+ * Handles the sidebar, theme toggle, notification dropdown, and the
+ * ticking topbar clock. Page-specific logic (dashboard KPIs, live
+ * monitoring gauges) lives in dashboard.js / live_monitoring.js instead.
+ */
+(function () {
+    function readConfig() {
+        const node = document.getElementById('app-config');
+        if (!node) return { urls: {}, wsPath: '/ws/live/' };
+        try {
+            return JSON.parse(node.textContent);
+        } catch (err) {
+            console.error('Invalid app-config JSON', err);
+            return { urls: {}, wsPath: '/ws/live/' };
+        }
+    }
+
+    window.FaultWatch = window.FaultWatch || {};
+    window.FaultWatch.config = readConfig();
+    window.FaultWatch.wsUrl = function () {
+        const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        return protocol + window.location.host + (window.FaultWatch.config.wsPath || '/ws/live/');
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const pageLabels = {
+            dashboard: 'Dashboard',
+            live_monitoring: 'Live Monitoring',
+            fault_history: 'Fault History',
+            fault_detail: 'Fault Detail',
+            reports: 'Reports',
+        };
+        const pageName = document.body.dataset.page;
+        const pageLabel = document.querySelector('[data-page-label]');
+        if (pageLabel && pageLabels[pageName]) pageLabel.textContent = pageLabels[pageName];
+
+        // Sidebar collapse
+        const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
+        if (localStorage.getItem('faultwatch-sidebar-collapsed') === 'true') {
+            document.body.classList.add('sidebar-collapsed');
+        }
+        sidebarToggle?.addEventListener('click', () => {
+            document.body.classList.toggle('sidebar-collapsed');
+            localStorage.setItem('faultwatch-sidebar-collapsed', document.body.classList.contains('sidebar-collapsed'));
+        });
+
+        // Theme toggle (attribute is already set pre-paint in base.html's inline script)
+        const themeToggle = document.querySelector('[data-theme-toggle]');
+        themeToggle?.addEventListener('click', () => {
+            const current = document.documentElement.getAttribute('data-theme') || 'light';
+            const next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('faultwatch-theme', next);
+        });
+
+        // Notification dropdown
+        const notifToggle = document.querySelector('[data-notification-toggle]');
+        const notifPanel = document.querySelector('[data-notification-panel]');
+        notifToggle?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const isHidden = notifPanel.hasAttribute('hidden');
+            if (isHidden) {
+                notifPanel.removeAttribute('hidden');
+                notifToggle.setAttribute('aria-expanded', 'true');
+            } else {
+                notifPanel.setAttribute('hidden', '');
+                notifToggle.setAttribute('aria-expanded', 'false');
+            }
+        });
+        document.addEventListener('click', (event) => {
+            if (notifPanel && !notifPanel.hasAttribute('hidden') && !notifPanel.contains(event.target) && event.target !== notifToggle) {
+                notifPanel.setAttribute('hidden', '');
+                notifToggle?.setAttribute('aria-expanded', 'false');
+            }
+        });
+
+        // Live clock — ticks locally between page loads instead of freezing
+        // at the server-rendered timestamp.
+        const clock = document.querySelector('[data-live-clock] strong');
+        if (clock) {
+            setInterval(() => {
+                clock.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+            }, 1000);
+        }
+    });
+
+    // Shared helper: apply a health level ('healthy' | 'warning' | 'critical')
+    // to the topbar badge, used both on initial render and by page polling.
+    window.FaultWatch.setHealthBadge = function (level) {
+        const badge = document.querySelector('[data-health-badge]');
+        const label = document.querySelector('[data-health-label]');
+        if (!badge) return;
+        badge.setAttribute('data-health-badge', level);
+        if (label) {
+            label.textContent = level === 'critical' ? 'Fault active' : level === 'warning' ? 'Attention needed' : 'System healthy';
+        }
+    };
+
+    function escapeHtml(value) {
+        const div = document.createElement('div');
+        div.textContent = String(value ?? '');
+        return div.innerHTML;
+    }
+    window.FaultWatch.escapeHtml = escapeHtml;
+
+    window.FaultWatch.setNotifications = function (events) {
+        const list = document.querySelector('[data-notification-list]');
+        const count = document.querySelector('[data-notification-count]');
+        if (count) {
+            if (events.length) {
+                count.hidden = false;
+                count.textContent = events.length;
+            } else {
+                count.hidden = true;
+            }
+        }
+        if (!list) return;
+        if (!events.length) {
+            list.innerHTML = '<li class="notification-empty">No recent events.</li>';
+            return;
+        }
+        list.innerHTML = events.map(evt => `
+            <li class="notification-item level-${escapeHtml(evt.level)}">
+                <span class="notification-dot"></span>
+                <div>
+                    <p>${escapeHtml(evt.message)}</p>
+                    <time>${new Date(evt.timestamp).toLocaleTimeString()}</time>
+                </div>
+            </li>
+        `).join('');
+    };
+})();
