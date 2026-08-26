@@ -13,13 +13,37 @@ from django.utils.dateparse import parse_date
 
 from .models import Device, Feeder, SensorReading
 
-# Frequency band used to flag the grid as degraded rather than healthy.
+# Frequency band used only for AC readings. A frequency of 0 denotes DC.
 FREQUENCY_NOMINAL_LOW = 49.5
 FREQUENCY_NOMINAL_HIGH = 50.5
 
 HEALTH_HEALTHY = 'healthy'
 HEALTH_WARNING = 'warning'
 HEALTH_CRITICAL = 'critical'
+
+
+def device_inventory():
+    """Return the ESP32-S3 monitoring kit and its heartbeat-derived status."""
+    device = Device.objects.filter(identifier='esp32-01').first()
+    online = bool(device and device.is_online)
+    last_seen = device.last_seen if device else None
+    status = 'online' if online else 'offline'
+    components = [
+        {'name': 'ESP32-S3 controller', 'role': 'USB telemetry controller', 'channel': 'COM17'},
+        {'name': '4-channel relay module', 'role': 'Fault isolation relay', 'channel': 'Relay channels 1–4'},
+        {'name': 'GSM module', 'role': 'Remote communications', 'channel': 'UART (to be assigned)'},
+        {'name': 'GPS module', 'role': 'Location and time source', 'channel': 'UART (to be assigned)'},
+        {'name': 'ACS712-5A — Neutral', 'role': 'Current sensor', 'channel': 'GPIO 1'},
+        {'name': 'ACS712-5A — Line R', 'role': 'Current sensor', 'channel': 'GPIO 2'},
+        {'name': 'ACS712-5A — Line Y', 'role': 'Current sensor', 'channel': 'GPIO 3'},
+        {'name': 'ACS712-5A — Line B', 'role': 'Current sensor', 'channel': 'GPIO 4'},
+        {'name': 'VCC <25 V — Line R', 'role': 'Voltage sensor', 'channel': 'GPIO 5'},
+        {'name': 'VCC <25 V — Line Y', 'role': 'Voltage sensor', 'channel': 'GPIO 6'},
+        {'name': 'VCC <25 V — Line B', 'role': 'Voltage sensor', 'channel': 'GPIO 7'},
+    ]
+    for component in components:
+        component['status'] = status
+    return {'controller': device, 'online': online, 'last_seen': last_seen, 'components': components}
 
 
 def device_status_counts():
@@ -44,7 +68,8 @@ def system_health(active_faults, offline_devices, latest_reading):
     """Very simple, explainable health scoring: critical > warning > healthy."""
     if active_faults > 0 or offline_devices > 0:
         return HEALTH_CRITICAL if active_faults > 0 else HEALTH_WARNING
-    if latest_reading and not (FREQUENCY_NOMINAL_LOW <= latest_reading.frequency <= FREQUENCY_NOMINAL_HIGH):
+    if (latest_reading and latest_reading.frequency > 0
+            and not (FREQUENCY_NOMINAL_LOW <= latest_reading.frequency <= FREQUENCY_NOMINAL_HIGH)):
         return HEALTH_WARNING
     return HEALTH_HEALTHY
 

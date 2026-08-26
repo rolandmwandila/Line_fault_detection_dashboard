@@ -50,18 +50,18 @@
 <div class="gauge-grid gauge-grid-row1">
     <div class="gauge-card">
         <h6>Voltage (R)</h6>
-        <div class="gauge-svg-wrap" data-gauge="voltage-r" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_r_voltage|default:'0' }}"></div>
-        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+        <div class="gauge-svg-wrap" data-gauge="voltage-r" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_r_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 12 V DC</span>
     </div>
     <div class="gauge-card">
         <h6>Voltage (Y)</h6>
-        <div class="gauge-svg-wrap" data-gauge="voltage-y" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_y_voltage|default:'0' }}"></div>
-        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+        <div class="gauge-svg-wrap" data-gauge="voltage-y" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_y_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 12 V DC</span>
     </div>
     <div class="gauge-card">
         <h6>Voltage (B)</h6>
-        <div class="gauge-svg-wrap" data-gauge="voltage-b" data-gauge-min="180" data-gauge-max="260" data-gauge-value="{{ latest_reading.phase_b_voltage|default:'0' }}"></div>
-        <span class="gauge-caption">Nominal 220&ndash;246 V</span>
+        <div class="gauge-svg-wrap" data-gauge="voltage-b" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_b_voltage|default:'0' }}"></div>
+        <span class="gauge-caption">Nominal 12 V DC</span>
     </div>
     <div class="gauge-card">
         <h6>Avg Load</h6>
@@ -83,33 +83,33 @@
 <div class="gauge-grid gauge-grid-row2">
     <div class="gauge-card">
         <h6>Current (R)</h6>
-        <div class="gauge-svg-wrap" data-gauge="current-r" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_r_current|default:'0' }}"></div>
-        <span class="gauge-caption">Rated max 50 A</span>
+        <div class="gauge-svg-wrap" data-gauge="current-r" data-gauge-min="0" data-gauge-max="5" data-gauge-value="{{ latest_reading.phase_r_current|default:'0' }}"></div>
+        <span class="gauge-caption">ACS712-5A range</span>
     </div>
     <div class="gauge-card">
         <h6>Current (Y)</h6>
-        <div class="gauge-svg-wrap" data-gauge="current-y" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_y_current|default:'0' }}"></div>
-        <span class="gauge-caption">Rated max 50 A</span>
+        <div class="gauge-svg-wrap" data-gauge="current-y" data-gauge-min="0" data-gauge-max="5" data-gauge-value="{{ latest_reading.phase_y_current|default:'0' }}"></div>
+        <span class="gauge-caption">ACS712-5A range</span>
     </div>
     <div class="gauge-card">
         <h6>Current (B)</h6>
-        <div class="gauge-svg-wrap" data-gauge="current-b" data-gauge-min="0" data-gauge-max="50" data-gauge-value="{{ latest_reading.phase_b_current|default:'0' }}"></div>
-        <span class="gauge-caption">Rated max 50 A</span>
+        <div class="gauge-svg-wrap" data-gauge="current-b" data-gauge-min="0" data-gauge-max="5" data-gauge-value="{{ latest_reading.phase_b_current|default:'0' }}"></div>
+        <span class="gauge-caption">ACS712-5A range</span>
     </div>
     <div class="gauge-card">
-        <h6>Frequency</h6>
-        <div class="gauge-svg-wrap" data-gauge="frequency" data-gauge-min="48" data-gauge-max="52" data-gauge-value="{{ latest_reading.frequency|default:'50' }}"></div>
-        <span class="gauge-caption">Nominal 49.5&ndash;50.5 Hz</span>
+        <h6>Supply Type</h6>
+        <div class="readout-value">12 V</div>
+        <span class="gauge-caption">DC bench supply</span>
     </div>
     <div class="gauge-card readout-card">
         <h6>Active Power</h6>
         <div class="readout-value" id="live-power">{{ latest_reading.active_power|floatformat:1|default:'--' }}</div>
-        <span class="gauge-caption">Real-time kW</span>
+        <span class="gauge-caption">Real-time W</span>
     </div>
     <div class="gauge-card readout-card">
-        <h6>Power Factor</h6>
-        <div class="readout-value" id="live-pf">{{ latest_reading.power_factor|floatformat:2|default:'--' }}</div>
-        <span class="gauge-caption">Target &ge; 0.90</span>
+        <h6>Load Model</h6>
+        <div class="readout-value">DC</div>
+        <span class="gauge-caption">Resistive test bench</span>
     </div>
 </div>
 

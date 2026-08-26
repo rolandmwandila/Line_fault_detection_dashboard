@@ -2,7 +2,9 @@ from django.db import models
 from django.utils import timezone
 
 # A device is considered "offline" if we haven't heard from it within this window.
-DEVICE_OFFLINE_THRESHOLD_SECONDS = 120
+# The serial bridge receives a heartbeat every second, so a short timeout makes
+# a USB unplug/disconnect visible promptly on the dashboard.
+DEVICE_OFFLINE_THRESHOLD_SECONDS = 15
 
 
 class Feeder(models.Model):

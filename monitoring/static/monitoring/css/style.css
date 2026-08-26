@@ -785,7 +785,27 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .net-bottom-row { align-items: start; }
 .net-device-table-wrap { max-height: 320px; overflow-y: auto; }
 
+/* --- Devices page --------------------------------------------------------- */
+.devices-page { max-width: 1180px; }
+.devices-heading { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; margin-bottom:22px; }
+.page-kicker, .component-type { margin:0 0 4px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-size:10px; font-weight:800; }
+.devices-heading h1 { margin:0; font-size:28px; font-weight:800; }.devices-heading p:not(.page-kicker) { margin:6px 0 0; color:var(--muted); }
+.device-connection { min-width:185px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }.device-connection strong { display:block; font-size:13px; }.device-connection small { color:var(--muted); font-size:11px; }
+.status-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--danger); margin-right:6px; }.device-connection[data-online="true"] .status-dot { background:var(--success); }
+.controller-card, .device-component { display:flex; align-items:center; gap:14px; border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:18px; }.controller-card { margin-bottom:16px; }.controller-card h2, .device-component h2 { margin:0; font-size:15px; font-weight:800; }.controller-card p, .device-component p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+.controller-icon, .component-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:#e7f3ea; color:var(--success); font-size:19px; }.component-icon.is-current { background:#e8f0f9; color:#2f6fb0; }.component-icon.is-voltage { background:#fff4d5; color:#b77900; }.component-copy { min-width:0; }
+.hardware-status { margin-left:auto; padding:4px 9px; border-radius:999px; background:#e7f3ea; color:var(--success); font-size:11px; font-weight:800; }.controller-card[data-online="false"] .hardware-status, .device-component[data-online="false"] .hardware-status { background:#eef1f0; color:var(--muted); }
+.device-component-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(245px, 1fr)); gap:12px; }.device-note { margin-top:16px; color:var(--muted); font-size:12px; }
+
+/* ESP32 serial-heartbeat state in the shared footer. */
+.app-statusbar .status-item b.healthy { color: var(--success); }
+.app-statusbar .status-item b.unhealthy { color: var(--danger); }
+.sidebar-status .status-offline { background: var(--danger); }
+.sidebar-status .status-dot.status-online { background: #37d67a; }
+.sidebar-status .status-value.unhealthy { color: #ff7568; }
+
 @media (max-width: 700px) {
     .net-feeder-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .net-map-wrap { height: 280px; }
+    .devices-heading { flex-direction:column; }.device-connection { width:100%; }
 }

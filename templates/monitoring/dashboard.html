@@ -74,7 +74,7 @@
         </div>
         <div class="hero-side-card">
             <span class="hero-side-label">Active Power</span>
-            <span class="hero-side-value">{{ latest_reading.active_power|floatformat:1|default:'--' }}<small>kW</small></span>
+            <span class="hero-side-value">{{ latest_reading.active_power|floatformat:1|default:'--' }}<small>W</small></span>
         </div>
     </div>
 </div>
@@ -214,7 +214,7 @@
                     <span class="phase-summary-tag phase-r">R</span>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_r.power|floatformat:2|default:'--' }}</strong>
-                        <span>kW</span>
+                        <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_r.voltage|floatformat:1|default:'--' }}</strong>
@@ -229,7 +229,7 @@
                     <span class="phase-summary-tag phase-y">Y</span>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_y.power|floatformat:2|default:'--' }}</strong>
-                        <span>kW</span>
+                        <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_y.voltage|floatformat:1|default:'--' }}</strong>
@@ -244,7 +244,7 @@
                     <span class="phase-summary-tag phase-b">B</span>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_b.power|floatformat:2|default:'--' }}</strong>
-                        <span>kW</span>
+                        <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
                         <strong>{{ phase_b.voltage|floatformat:1|default:'--' }}</strong>

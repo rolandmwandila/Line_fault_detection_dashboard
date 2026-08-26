@@ -127,6 +127,11 @@ def live_monitoring(request):
     })
 
 
+def devices(request):
+    """Hardware inventory and live ESP32-S3 connection state."""
+    return render(request, 'monitoring/devices.html', selectors.device_inventory())
+
+
 def distribution_network(request):
     now = timezone.now()
 
@@ -301,6 +306,18 @@ class LiveSnapshotAPIView(APIView):
         return response.Response({
             'reading': data,
             'device_online': latest_reading.device.is_online if latest_reading else None,
+        })
+
+
+class DevicesAPIView(APIView):
+    """Polling endpoint for the Devices page heartbeat indicator."""
+
+    def get(self, request):
+        inventory = selectors.device_inventory()
+        return response.Response({
+            'online': inventory['online'],
+            'last_seen': inventory['last_seen'].isoformat() if inventory['last_seen'] else None,
+            'components': inventory['components'],
         })
 
 

@@ -83,6 +83,31 @@
                 clock.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
             }, 1000);
         }
+
+        const devicesApi = window.FaultWatch.config.urls.devicesApi || '/api/devices/';
+        function renderEsp32Status(online) {
+            document.querySelectorAll('[data-esp32-status]').forEach((el) => {
+                el.textContent = online ? 'Connected' : 'Disconnected';
+                el.classList.toggle('healthy', online);
+                el.classList.toggle('unhealthy', !online);
+            });
+            const dot = document.querySelector('[data-esp32-sidebar] .status-dot');
+            if (dot) {
+                dot.classList.toggle('status-online', online);
+                dot.classList.toggle('status-offline', !online);
+            }
+        }
+        async function refreshEsp32Status() {
+            try {
+                const response = await fetch(devicesApi, { cache: 'no-store' });
+                if (!response.ok) throw new Error('status unavailable');
+                renderEsp32Status((await response.json()).online);
+            } catch (_) {
+                renderEsp32Status(false);
+            }
+        }
+        refreshEsp32Status();
+        setInterval(refreshEsp32Status, 5000);
     });
 
     // Shared helper: apply a health level ('healthy' | 'warning' | 'critical')

@@ -330,7 +330,7 @@ def render_report_csv(context):
 
     writer.writerow(['-- Raw Measurements --'])
     writer.writerow(['Timestamp', 'Device', 'Voltage R', 'Voltage Y', 'Voltage B', 'Current R', 'Current Y',
-                      'Current B', 'Frequency', 'Power Factor', 'Active Power (kW)', 'System Load (%)',
+                      'Current B', 'Frequency', 'Power Factor', 'Active Power (W)', 'System Load (%)',
                       'Energy (kWh)', 'Fault Status'])
     for row in context['raw_rows']:
         writer.writerow(row)

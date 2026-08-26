@@ -7,6 +7,7 @@ app_name = 'monitoring'
 urlpatterns = [
     path('', views.dashboard, name='dashboard'),
     path('live/', views.live_monitoring, name='live_monitoring'),
+    path('devices/', views.devices, name='devices'),
     path('network/', views.distribution_network, name='distribution_network'),
     path('history/', views.fault_history, name='fault_history'),
     path('history/<int:pk>/', views.fault_detail, name='fault_detail'),
@@ -18,4 +19,5 @@ urlpatterns = [
     path('api/dashboard/', views.DashboardAPIView.as_view(), name='api_dashboard'),
     path('api/live/history/', views.LiveHistoryAPIView.as_view(), name='api_live_history'),
     path('api/live/snapshot/', views.LiveSnapshotAPIView.as_view(), name='api_live_snapshot'),
+    path('api/devices/', views.DevicesAPIView.as_view(), name='api_devices'),
 ]
