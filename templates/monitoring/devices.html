@@ -7,7 +7,7 @@
         <div>
             <p class="page-kicker">Hardware inventory</p>
             <h1>Monitoring Devices</h1>
-            <p>The sensors below report through the ESP32-S3 USB serial bridge.</p>
+            <p>The ESP32-S3 is installed where the radial distributor taps from the source feeder; all devices report through its USB serial bridge.</p>
         </div>
         <div class="device-connection" data-device-connection data-online="{{ online|yesno:'true,false' }}">
             <span class="status-dot"></span>
@@ -21,7 +21,7 @@
         <div>
             <span class="component-type">Controller</span>
             <h2>{{ controller.name|default:'ESP32-S3 monitor' }}</h2>
-            <p><code>{{ controller.identifier|default:'esp32-01' }}</code> &middot; USB serial COM17</p>
+            <p><code>{{ controller.identifier|default:'esp32-01' }}</code> &middot; Source-feeder distributor tap &middot; USB serial COM17</p>
         </div>
         <span class="hardware-status" data-controller-status>{% if online %}Online{% else %}Offline{% endif %}</span>
     </article>

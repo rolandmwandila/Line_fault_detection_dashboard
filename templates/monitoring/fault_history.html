@@ -15,7 +15,7 @@
     <div class="history-field"><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ filters.end_date }}"></div>
     <div class="history-field"><label for="fault_type">Fault type</label><input id="fault_type" name="fault_type" value="{{ filters.fault_type }}" placeholder="All types"></div>
     <div class="history-field"><label for="severity">Severity</label><select id="severity" name="severity"><option value="">All severities</option><option value="critical" {% if filters.severity == 'critical' %}selected{% endif %}>Critical</option><option value="major" {% if filters.severity == 'major' %}selected{% endif %}>Major</option><option value="minor" {% if filters.severity == 'minor' %}selected{% endif %}>Minor</option></select></div>
-    <div class="history-field"><label for="feeder">Feeder</label><select id="feeder" name="feeder"><option value="">All feeders</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }}</option>{% endfor %}</select></div>
+    <div class="history-field"><label for="feeder">Source</label><select id="feeder" name="feeder"><option value="">All sources</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }}</option>{% endfor %}</select></div>
     <div class="history-field"><label for="location">Location</label><input id="location" name="location" value="{{ filters.location }}" placeholder="All locations"></div>
     <div class="history-field"><label for="status">Status</label><select id="status" name="status"><option value="">All status</option><option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option><option value="normal" {% if filters.status == 'normal' %}selected{% endif %}>Cleared</option></select></div>
     <div class="history-filter-actions"><button class="btn history-search" type="submit">Search</button><a class="btn history-reset" href="{% url 'monitoring:fault_history' %}">Reset</a></div>
@@ -25,7 +25,7 @@
     <article class="history-kpi"><span>Total faults</span><strong>{{ total_faults }}</strong><small>Recorded active fault events</small></article>
     <article class="history-kpi"><span>Active faults</span><strong>{{ active_faults }}</strong><small>Currently flagged by the system</small></article>
     <article class="history-kpi"><span>Cleared faults</span><strong>{{ cleared_faults }}</strong><small>Resolved readings on record</small></article>
-    <article class="history-kpi"><span>System availability</span><strong>{{ system_availability }}%</strong><small>Estimated feeder uptime</small></article>
+    <article class="history-kpi"><span>System availability</span><strong>{{ system_availability }}%</strong><small>Estimated distributor uptime</small></article>
 </section>
 
 <section class="history-panels">
@@ -44,7 +44,7 @@
                     <th><a class="sortable-th{% if 'fault_type' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'fault_type' %}-fault_type{% else %}fault_type{% endif %}">Fault Type{% if current_sort == 'fault_type' %} ▲{% elif current_sort == '-fault_type' %} ▼{% endif %}</a></th>
                     <th>Voltage (R/Y/B)</th>
                     <th>Current (R/Y/B)</th>
-                    <th>Affected Feeder</th>
+                    <th>Source</th>
                     <th>Location</th>
                     <th><a class="sortable-th{% if 'duration' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'duration' %}-duration{% else %}duration{% endif %}">Duration{% if current_sort == 'duration' %} ▲{% elif current_sort == '-duration' %} ▼{% endif %}</a></th>
                     <th><a class="sortable-th{% if 'severity' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'severity' %}-severity{% else %}severity{% endif %}">Severity{% if current_sort == 'severity' %} ▲{% elif current_sort == '-severity' %} ▼{% endif %}</a></th>

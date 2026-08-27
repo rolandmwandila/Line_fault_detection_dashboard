@@ -27,6 +27,8 @@
         const pageLabels = {
             dashboard: 'Dashboard',
             live_monitoring: 'Live Monitoring',
+            distribution_network: 'Distribution Network',
+            devices: 'Devices',
             fault_history: 'Fault History',
             fault_detail: 'Fault Detail',
             reports: 'Reports',
@@ -145,14 +147,11 @@
             list.innerHTML = '<li class="notification-empty">No recent events.</li>';
             return;
         }
-        list.innerHTML = events.map(evt => `
-            <li class="notification-item level-${escapeHtml(evt.level)}">
-                <span class="notification-dot"></span>
-                <div>
-                    <p>${escapeHtml(evt.message)}</p>
-                    <time>${new Date(evt.timestamp).toLocaleTimeString()}</time>
-                </div>
-            </li>
-        `).join('');
+        const faultDetailBase = (window.FaultWatch.config.urls.faultHistory || '/history/').replace(/\/$/, '') + '/';
+        list.innerHTML = events.map(evt => {
+            const content = `<span class="notification-dot"></span><div><p>${escapeHtml(evt.message)}</p><time>${new Date(evt.timestamp).toLocaleTimeString()}</time></div>`;
+            const clickable = evt.level === 'critical' && evt.reading_id;
+            return `<li class="notification-item level-${escapeHtml(evt.level)}">${clickable ? `<a class="notification-link" href="${faultDetailBase + encodeURIComponent(evt.reading_id)}/">${content}</a>` : content}</li>`;
+        }).join('');
     };
 })();

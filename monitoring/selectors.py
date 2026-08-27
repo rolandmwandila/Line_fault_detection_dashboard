@@ -99,7 +99,27 @@ def dashboard_summary():
     trend_qs.reverse()
     load_trend = [round(r.system_load, 1) for r in trend_qs]
     frequency_trend = [round(r.frequency, 2) for r in trend_qs]
-    voltage_trend = [round(r.phase_r_voltage, 1) for r in trend_qs]
+    trend_labels = [r.timestamp.strftime('%H:%M:%S') for r in trend_qs]
+    voltage_trend = {
+        'labels': trend_labels,
+        'r': [round(r.phase_r_voltage, 2) for r in trend_qs],
+        'y': [round(r.phase_y_voltage, 2) for r in trend_qs],
+        'b': [round(r.phase_b_voltage, 2) for r in trend_qs],
+    }
+    current_trend = {
+        'labels': trend_labels,
+        'r': [round(r.phase_r_current, 3) for r in trend_qs],
+        'y': [round(r.phase_y_current, 3) for r in trend_qs],
+        'b': [round(r.phase_b_current, 3) for r in trend_qs],
+    }
+    phase_summary = {
+        'r': {'voltage': latest_reading.phase_r_voltage, 'current': latest_reading.phase_r_current,
+              'power': latest_reading.phase_r_voltage * latest_reading.phase_r_current},
+        'y': {'voltage': latest_reading.phase_y_voltage, 'current': latest_reading.phase_y_current,
+              'power': latest_reading.phase_y_voltage * latest_reading.phase_y_current},
+        'b': {'voltage': latest_reading.phase_b_voltage, 'current': latest_reading.phase_b_current,
+              'power': latest_reading.phase_b_voltage * latest_reading.phase_b_current},
+    } if latest_reading else {'r': {}, 'y': {}, 'b': {}}
     energy_trend = [round(r.energy_kwh, 3) for r in trend_qs]
 
     health = system_health(active_faults, offline_devices, latest_reading)
@@ -121,6 +141,11 @@ def dashboard_summary():
         'load_trend': load_trend,
         'frequency_trend': frequency_trend,
         'voltage_trend': voltage_trend,
+        'current_trend': current_trend,
+        'phase_r': phase_summary['r'],
+        'phase_y': phase_summary['y'],
+        'phase_b': phase_summary['b'],
+        'phase_summary': phase_summary,
         'energy_trend': energy_trend,
     }
 
@@ -131,12 +156,14 @@ def recent_events(limit=8):
     for reading in SensorReading.objects.select_related('device').order_by('-timestamp')[:limit]:
         if reading.fault_status:
             events.append({
+                'reading_id': reading.pk,
                 'timestamp': reading.timestamp,
                 'level': 'critical',
                 'message': f'{reading.fault_type or "Fault"} detected on {reading.fault_location or reading.device}',
             })
         else:
             events.append({
+                'reading_id': reading.pk,
                 'timestamp': reading.timestamp,
                 'level': 'info',
                 'message': f'Normal reading received from {reading.device}',

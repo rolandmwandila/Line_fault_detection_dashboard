@@ -175,19 +175,33 @@ document.addEventListener('DOMContentLoaded', () => {
                     const heroTitle = document.querySelector('[data-hero-title]');
                     const heroSub = document.querySelector('[data-hero-sub]');
                     if (heroTitle) {
-                        heroTitle.textContent = data.system_health === 'critical' ? 'Fault Active' : data.system_health === 'warning' ? 'Attention Needed' : 'All Feeders Operating Normally';
+                        heroTitle.textContent = data.system_health === 'critical' ? 'Fault Active' : data.system_health === 'warning' ? 'Attention Needed' : 'Radial Distributor Operating Normally';
                     }
                     if (heroSub) {
                         heroSub.textContent = data.system_health === 'critical'
                             ? `${data.active_faults} active fault${data.active_faults === 1 ? '' : 's'} detected on the distribution line`
                             : data.system_health === 'warning'
                             ? `${data.offline_devices} device${data.offline_devices === 1 ? '' : 's'} offline · grid running in a degraded state`
-                            : 'Live feeder health and fault analytics for the active distribution line.';
+                            : 'Live radial-distributor health and fault analytics from the feeder tap point.';
                     }
                 }
 
                 if (window.FaultWatch.setHealthBadge) window.FaultWatch.setHealthBadge(data.system_health);
                 if (window.FaultWatch.setNotifications) window.FaultWatch.setNotifications(data.events.filter(e => e.level === 'critical'));
+
+                // Three-phase summary is sourced from the latest ESP32 reading.
+                if (data.phase_summary) {
+                    ['r', 'y', 'b'].forEach(phase => {
+                        const values = data.phase_summary[phase] || {};
+                        const setPhase = (metric, digits) => {
+                            const el = document.querySelector(`[data-phase="${phase}-${metric}"]`);
+                            if (el && Number.isFinite(Number(values[metric]))) el.textContent = Number(values[metric]).toFixed(digits);
+                        };
+                        setPhase('voltage', 1);
+                        setPhase('current', 2);
+                        setPhase('power', 2);
+                    });
+                }
 
                 if (loadTrendChart) {
                     loadTrendChart.data.labels = data.load_trend.map((_, i) => i + 1);

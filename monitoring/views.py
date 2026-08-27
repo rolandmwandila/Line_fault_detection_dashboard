@@ -69,9 +69,12 @@ class DashboardAPIView(APIView):
             'load_trend': summary['load_trend'],
             'frequency_trend': summary['frequency_trend'],
             'voltage_trend': summary['voltage_trend'],
+            'current_trend': summary['current_trend'],
+            'phase_summary': summary['phase_summary'],
             'energy_trend': summary['energy_trend'],
             'events': [
                 {
+                    'reading_id': e['reading_id'],
                     'timestamp': e['timestamp'].isoformat(),
                     'level': e['level'],
                     'message': e['message'],
@@ -144,10 +147,11 @@ def distribution_network(request):
     feeders = [
         {
             "id": "F1",
-            "name": "Feeder 1 — Industrial Zone",
+            "name": "Source 1 — Industrial Zone",
             "status": "fault",          # 'ok' | 'fault' | 'offline'
             "length_km": 10,
             "load_pct": 78.4,
+            "endpoint_name": "Industrial Estate",
             "voltage": 398.2,
             "current": 42.6,
             "power": 27.3,
@@ -171,10 +175,11 @@ def distribution_network(request):
         },
         {
             "id": "F2",
-            "name": "Feeder 2 — Residential East",
+            "name": "Source 2 — Residential East",
             "status": "ok",
             "length_km": 8,
             "load_pct": 52.1,
+            "endpoint_name": "Residential East",
             "voltage": 401.0,
             "current": 30.4,
             "power": 19.8,
@@ -192,10 +197,11 @@ def distribution_network(request):
         },
         {
             "id": "F3",
-            "name": "Feeder 3 — Rural North",
+            "name": "Source 3 — Commercial Centre",
             "status": "offline",
             "length_km": 12,
             "load_pct": 0,
+            "endpoint_name": "Commercial Centre",
             "voltage": 0,
             "current": 0,
             "power": 0,
@@ -213,14 +219,39 @@ def distribution_network(request):
         },
     ]
 
+    # The industrial distributor is the physical ESP32 installation.  Replace
+    # its display values with the latest real measurement when available;
+    # the sample values above remain a usable engineering fallback.
+    esp32_reading = (
+        SensorReading.objects.filter(device__identifier='esp32-01')
+        .select_related('device').order_by('-timestamp').first()
+    )
+    if esp32_reading:
+        industrial = feeders[0]
+        industrial.update({
+            'status': 'fault' if esp32_reading.fault_status else ('ok' if esp32_reading.device.is_online else 'offline'),
+            'load_pct': esp32_reading.system_load,
+            'voltage': (esp32_reading.phase_r_voltage + esp32_reading.phase_y_voltage + esp32_reading.phase_b_voltage) / 3,
+            'current': (esp32_reading.phase_r_current + esp32_reading.phase_y_current + esp32_reading.phase_b_current) / 3,
+            'power': esp32_reading.active_power,
+            'last_updated': esp32_reading.timestamp,
+        })
+        for section in industrial['sections']:
+            section.update({
+                'status': 'fault' if esp32_reading.fault_status else 'ok',
+                'voltage': industrial['voltage'], 'current': industrial['current'],
+                'last_updated': esp32_reading.timestamp,
+            })
+
     selected_id = request.GET.get("feeder")
     selected_feeder = next((f for f in feeders if f["id"] == selected_id), feeders[0])
     feeders_geojson = [
         {
             "id": "F1",
-            "name": "Feeder 1 — Industrial Zone",
+            "name": "Source 1 — Industrial Zone",
             "status": "fault",
             "load_pct": 78.4,
+            "endpoint_name": "Industrial Estate",
             "path": [
                 [-15.8103231, 35.0267171],
                 [-15.8303431, 35.028222],
@@ -233,9 +264,10 @@ def distribution_network(request):
         },
         {
             "id": "F2",
-            "name": "Feeder 2 — Residential East",
+            "name": "Source 2 — Residential East",
             "status": "ok",
             "load_pct": 52.1,
+            "endpoint_name": "Residential East",
             "path": [
                 [-15.8103231, 35.0267171],
                 [-15.7903031, 35.0412171],
@@ -245,9 +277,10 @@ def distribution_network(request):
         },
         {
             "id": "F3",
-            "name": "Feeder 3 — Rural West",
+            "name": "Source 3 — Commercial Centre",
             "status": "offline",
             "load_pct": 0,
+            "endpoint_name": "Commercial Centre",
             "path": [
                 [-15.8103231, 35.0267171],
                 [-15.8103231, 35.0067171],
@@ -276,6 +309,7 @@ def distribution_network(request):
         "feeders_geojson": feeders_geojson,
         "GOOGLE_MAPS_API_KEY": settings.GOOGLE_MAPS_API_KEY,
         "network_kpis": network_kpis,
+        "industrial_sensor_online": selectors.device_inventory()["online"],
     }
     return render(request, "monitoring/distribution_network.html", context)
 

@@ -43,8 +43,15 @@ constexpr float NOMINAL_SUPPLY_VOLTAGE = 12.0f;
 // Change this if your physical resistor wiring is different.
 constexpr float NORMAL_LINE_RESISTANCE_OHM = 40.0f;
 constexpr float NORMAL_LINE_CURRENT_A = NOMINAL_SUPPLY_VOLTAGE / NORMAL_LINE_RESISTANCE_OHM;
+constexpr int POLE_COUNT = 4;
+constexpr float POLE_SPACING_M = 100.0f;
+constexpr float RESISTANCE_PER_POLE_OHM = 10.0f;
+// A fault current leaves on one conductor and returns on another (normally N),
+// so it crosses two 10-ohm resistors at each pole: 20 ohm per 100 m.
+constexpr float FAULT_LOOP_RESISTANCE_PER_POLE_OHM = 2.0f * RESISTANCE_PER_POLE_OHM;
 // Fault pickup must be above normal load current; tune after measurements.
-constexpr float PICKUP_CURRENT_A = 0.75f;
+// At the first pole, a phase-to-neutral fault produces 12 V / 20 ohm = 0.60 A.
+constexpr float PICKUP_CURRENT_A = 0.45f;
 constexpr float PICKUP_GROUND_A = 0.50f;
 constexpr float POWER_FACTOR = 1.0f;  // DC; retained for API compatibility.
 constexpr float RATED_LOAD_WATTS = 15.0f;
@@ -57,7 +64,7 @@ struct Reading {
   float rVoltage, yVoltage, bVoltage;
   bool fault;
   const char* faultType;
-  int distanceKm;
+  float distanceKm;
 };
 
 float readAverageVolts(int pin, int samples = 200) {
@@ -79,23 +86,16 @@ float readDCVoltage(int pin, float scale) {
   return readAverageVolts(pin, 50) * scale;
 }
 
-int distanceSLG(float current) {
-  if (current >= 0.314f) return 2;
-  if (current >= 0.175f) return 4;
-  if (current >= 0.1225f) return 6;
-  return 8;
-}
-int distanceLL(float current) {
-  if (current >= 0.209f) return 2;
-  if (current >= 0.1165f) return 4;
-  if (current >= 0.081f) return 6;
-  return 8;
-}
-int distanceLLL(float current) {
-  if (current >= 0.1575f) return 2;
-  if (current >= 0.0875f) return 4;
-  if (current >= 0.061f) return 6;
-  return 8;
+// Estimates fault distance from the loop resistance measured as V / I.
+// The result is snapped to the nearest 100 m pole position and returned in km.
+float calculateFaultDistanceKm(float faultCurrent) {
+  const float safeCurrent = max(faultCurrent, 0.001f);
+  const float loopResistance = NOMINAL_SUPPLY_VOLTAGE / safeCurrent;
+  const int pole = constrain(
+      static_cast<int>(roundf(loopResistance / FAULT_LOOP_RESISTANCE_PER_POLE_OHM)),
+      1,
+      POLE_COUNT);
+  return (pole * POLE_SPACING_M) / 1000.0f;
 }
 
 void classifyFault(Reading &reading) {
@@ -111,14 +111,16 @@ void classifyFault(Reading &reading) {
 
   if (phases == 3) {
     reading.faultType = ground ? "LLLG" : "LLL";
-    reading.distanceKm = distanceLLL((reading.rCurrent + reading.yCurrent + reading.bCurrent) / 3.0f);
+    reading.distanceKm = calculateFaultDistanceKm(
+        (reading.rCurrent + reading.yCurrent + reading.bCurrent) / 3.0f);
   } else if (phases == 2) {
     reading.faultType = ground ? "LLG" : "LL";
     const float total = (r ? reading.rCurrent : 0) + (y ? reading.yCurrent : 0) + (b ? reading.bCurrent : 0);
-    reading.distanceKm = distanceLL(total / 2.0f);
+    reading.distanceKm = calculateFaultDistanceKm(total / 2.0f);
   } else {
     reading.faultType = "SLG";
-    reading.distanceKm = distanceSLG(r ? reading.rCurrent : (y ? reading.yCurrent : reading.bCurrent));
+    reading.distanceKm = calculateFaultDistanceKm(
+        r ? reading.rCurrent : (y ? reading.yCurrent : reading.bCurrent));
   }
 }
 

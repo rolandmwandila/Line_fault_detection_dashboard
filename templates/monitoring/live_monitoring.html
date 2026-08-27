@@ -4,9 +4,9 @@
 {% block content %}
 <form class="live-filter-bar" method="get" data-live-filter-form>
     <div class="live-filter-field">
-        <label for="filter-feeder">Feeder</label>
+        <label for="filter-feeder">Source Feeder</label>
         <select id="filter-feeder" name="feeder" data-filter-feeder>
-            <option value="">All feeders</option>
+            <option value="">All source feeders</option>
             {% for feeder in feeders %}
                 <option value="{{ feeder.id }}" {% if selected_feeder == feeder.id|stringformat:'s' %}selected{% endif %}>{{ feeder.code }} &middot; {{ feeder.name }}</option>
             {% endfor %}

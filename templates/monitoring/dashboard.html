@@ -17,7 +17,7 @@
             {% elif system_health == 'warning' %}
                 Attention Needed
             {% else %}
-                All Feeders Operating Normally
+                Radial Distributor Operating Normally
             {% endif %}
         </h1>
         <p class="hero-banner-sub" data-hero-sub>
@@ -26,12 +26,12 @@
             {% elif system_health == 'warning' %}
                 {{ offline_devices }} device{{ offline_devices|pluralize }} offline &middot; grid running in a degraded state
             {% else %}
-                Live feeder health and fault analytics for the active distribution line.
+                Live radial-distributor health and fault analytics from the feeder tap point.
             {% endif %}
         </p>
         <div class="hero-banner-stats">
             <div class="hero-stat">
-                <span class="hero-stat-label">Feeders</span>
+                <span class="hero-stat-label">Distributors</span>
                 <strong data-kpi="active_feeders">{{ active_feeders }}</strong>
                 <small>/{{ total_feeders }} online</small>
             </div>
@@ -213,45 +213,45 @@
                 <div class="phase-summary-row">
                     <span class="phase-summary-tag phase-r">R</span>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_r.power|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="r-power">{{ phase_r.power|floatformat:2|default:'--' }}</strong>
                         <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_r.voltage|floatformat:1|default:'--' }}</strong>
+                        <strong data-phase="r-voltage">{{ phase_r.voltage|floatformat:1|default:'--' }}</strong>
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_r.current|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="r-current">{{ phase_r.current|floatformat:2|default:'--' }}</strong>
                         <span>Amps</span>
                     </div>
                 </div>
                 <div class="phase-summary-row">
                     <span class="phase-summary-tag phase-y">Y</span>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_y.power|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="y-power">{{ phase_y.power|floatformat:2|default:'--' }}</strong>
                         <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_y.voltage|floatformat:1|default:'--' }}</strong>
+                        <strong data-phase="y-voltage">{{ phase_y.voltage|floatformat:1|default:'--' }}</strong>
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_y.current|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="y-current">{{ phase_y.current|floatformat:2|default:'--' }}</strong>
                         <span>Amps</span>
                     </div>
                 </div>
                 <div class="phase-summary-row">
                     <span class="phase-summary-tag phase-b">B</span>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_b.power|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="b-power">{{ phase_b.power|floatformat:2|default:'--' }}</strong>
                         <span>W</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_b.voltage|floatformat:1|default:'--' }}</strong>
+                        <strong data-phase="b-voltage">{{ phase_b.voltage|floatformat:1|default:'--' }}</strong>
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong>{{ phase_b.current|floatformat:2|default:'--' }}</strong>
+                        <strong data-phase="b-current">{{ phase_b.current|floatformat:2|default:'--' }}</strong>
                         <span>Amps</span>
                     </div>
                 </div>

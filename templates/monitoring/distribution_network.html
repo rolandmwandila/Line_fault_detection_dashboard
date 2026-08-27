@@ -5,13 +5,13 @@
 <div class="workspace-heading">
     <div>
         <h1>Distribution Network</h1>
-        <p>Feeder topology, live line health and geographic layout from {{ substation.name|default:'the substation' }}.</p>
+        <p>Radial distributor topology, live line health and geographic layout from {{ substation.name|default:'the source substation' }}.</p>
     </div>
     <div class="net-toolbar">
         <div class="live-filter-field">
-            <label>Focus Feeder</label>
+            <label>Focus Distributor</label>
             <select onchange="if (this.value) { window.location.search = '?feeder=' + this.value; } else { window.location.search = ''; }">
-                <option value="">All feeders</option>
+                <option value="">All distributors</option>
                 {% for f in feeders %}
                     <option value="{{ f.id }}" {% if selected_feeder.id == f.id %}selected{% endif %}>{{ f.name }}</option>
                 {% endfor %}
@@ -25,12 +25,12 @@
 <div class="kpi-grid net-kpi-grid">
     <div class="kpi-card">
         <div class="kpi-card-top"><i class="bi bi-signpost-split"></i></div>
-        <span class="kpi-label">Total Feeders</span>
+        <span class="kpi-label">Total Distributors</span>
         <strong class="kpi-value">{{ network_kpis.total_feeders|default:'--' }}</strong>
     </div>
     <div class="kpi-card">
         <div class="kpi-card-top"><i class="bi bi-check-circle"></i></div>
-        <span class="kpi-label">Feeders Online</span>
+        <span class="kpi-label">Distributors Online</span>
         <strong class="kpi-value">{{ network_kpis.online_feeders|default:'--' }}</strong>
     </div>
     <div class="kpi-card">
@@ -57,12 +57,13 @@
 
 <!-- ========================= FEEDER DETAIL + MAP/LIST ========================= -->
 <div class="net-main-grid">
-    <!-- Left: selected feeder detail -->
+    <!-- Left: selected radial distributor detail + compact monitoring points -->
+    <div class="net-left-col">
     <div class="card net-detail-card">
         <div class="card-body">
             <div class="net-feeder-header">
                 <div class="net-feeder-title">
-                    <h5>{{ selected_feeder.name|default:'Select a feeder' }}</h5>
+                    <h5>{{ selected_feeder.name|default:'Select a source' }}</h5>
                     {% if selected_feeder.status == 'fault' %}
                         <span class="severity-badge severity-critical">Fault</span>
                     {% elif selected_feeder.status == 'offline' %}
@@ -97,53 +98,35 @@
                 </div>
             </div>
 
-            <!-- Line diagram for the selected feeder's sections -->
-            <div class="distribution-diagram">
-                <div class="distribution-track">
-                    <div class="dist-node">
-                        <div class="dist-node-icon"><i class="bi bi-building"></i></div>
-                        <div class="dist-node-label">Substation<br>0 km</div>
+            <!-- Electrical single-line: one source bus feeding radial distributors. -->
+            <section class="radial-topology" aria-label="Radial distribution topology">
+                <div class="topology-heading">
+                    <div><span class="topology-kicker">Live single-line diagram</span><h6>Feeder taps and monitored load areas</h6></div>
+                    <span class="topology-live"><i></i> Live telemetry</span>
+                </div>
+                <div class="topology-canvas">
+                    <div class="source-equipment">
+                        <div class="source-symbol"><i class="bi bi-lightning-charge-fill"></i></div>
+                        <strong>{{ substation.name|default:'Source substation' }}</strong><span>11 kV incoming supply</span><small><b>0.0 km</b> chainage</small>
                     </div>
-
-                    {% for section in selected_feeder.sections %}
-                        <div class="dist-segment{% if section.status == 'fault' %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
+                    <div class="source-feeder"><span class="source-feeder-label">MAIN FEEDER BUS</span><span class="bus-distance">0.0 km</span></div>
+                    <div class="radial-branches">
+                        {% for f in feeders %}
+                        <article class="radial-branch status-{{ f.status }}{% if selected_feeder.id == f.id %} is-selected{% endif %}">
+                            <div class="tap-point" title="Feeder tap point"></div><div class="branch-conductor" aria-hidden="true"><span></span><span></span><span></span></div>
+                            <div class="branch-content">
+                                <div class="branch-title-row"><span class="branch-code">{{ f.id }}</span><strong>{% if forloop.counter == 1 %}Industrial{% elif forloop.counter == 2 %}Residential{% else %}Commercial{% endif %} distributor</strong>{% if f.status == 'fault' %}<span class="branch-state state-fault">Fault isolated</span>{% elif f.status == 'offline' %}<span class="branch-state state-offline">De-energized</span>{% else %}<span class="branch-state state-live">Energized</span>{% endif %}</div>
+                                <div class="branch-line"><span class="chainage start">0 km</span><span class="distance-tick"><i></i> {{ f.length_km|default:'--' }} km</span><span class="chainage end">{{ f.length_km|default:'--' }} km</span></div>
+                                <div class="branch-detail"><span><i class="bi bi-signpost-2"></i> {% if forloop.counter == 1 %}Industrial estate{% elif forloop.counter == 2 %}Residential east{% else %}Commercial centre{% endif %}</span><span><i class="bi bi-speedometer2"></i> {{ f.load_pct|floatformat:0|default:'--' }}% load</span></div>
                             </div>
-                            <span class="dist-segment-label">Sec {{ forloop.counter }} &middot; {{ section.distance_km|default:2 }} km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if section.status == 'fault' %} is-fault{% endif %}" title="Section {{ forloop.counter }} monitoring point &middot; {% if section.status == 'fault' %}Fault{% else %}Healthy{% endif %}"></div>
-                    {% empty %}
-                        <div class="dist-segment">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">No section data</span>
-                        </div>
-                    {% endfor %}
-
-                    <div class="dist-node is-end">
-                        <div class="dist-node-icon"><i class="bi bi-houses"></i></div>
-                        <div class="dist-node-label">End of Line<br>{{ selected_feeder.length_km|default:'--' }} km</div>
+                            <div class="sensor-drop {% if forloop.counter == 1 and industrial_sensor_online %}is-active{% else %}is-unconnected{% endif %}"{% if forloop.counter == 1 %} data-industrial-sensor{% endif %} title="{% if forloop.counter == 1 %}ESP32 and line sensor connection state{% else %}No sensor is connected to this line{% endif %}"><span class="sensor-lead"></span><span class="sensor-icon"><i class="bi {% if forloop.counter == 1 %}bi-cpu{% else %}bi-cpu-fill{% endif %}"></i></span><span class="sensor-copy">{% if forloop.counter == 1 %}ESP32 + SENSOR<br><b data-industrial-sensor-label>{% if industrial_sensor_online %}ACTIVE{% else %}NOT CONNECTED{% endif %}</b>{% else %}SENSOR<br><b>NOT CONNECTED</b>{% endif %}</span></div>
+                            <div class="load-endpoint" title="{% if forloop.counter == 1 %}Industrial estate endpoint{% elif forloop.counter == 2 %}Residential east endpoint{% else %}Commercial centre endpoint{% endif %}"><i class="bi {% if forloop.counter == 1 %}bi-buildings{% elif forloop.counter == 2 %}bi-houses{% else %}bi-shop{% endif %}"></i></div>
+                        </article>
+                        {% endfor %}
                     </div>
                 </div>
-
-                <div class="distribution-legend">
-                    <span><i class="is-ok"></i> Healthy section</span>
-                    <span><i class="is-fault"></i> Fault &middot; power blocked</span>
-                    <span><i class="swatch phase-r"></i> Phase R</span>
-                    <span><i class="swatch phase-y"></i> Phase Y</span>
-                    <span><i class="swatch phase-b"></i> Phase B</span>
-                    <span><i class="swatch neutral"></i> Neutral</span>
-                </div>
-            </div>
+                <div class="topology-key" aria-label="Topology key"><span><i class="key-line energized"></i> Energized line</span><span><i class="key-line faulted"></i> Fault / isolated section</span><span><i class="key-dot"></i> Feeder tap point</span><span><i class="key-sensor"></i> Connected sensor</span><span><i class="key-tick"></i> Distance chainage</span></div>
+            </section>
 
             <!-- Section-by-section table -->
             <div class="net-section-table-wrap">
@@ -184,26 +167,61 @@
         </div>
     </div>
 
-    <!-- Right: map + feeder list -->
+    <div class="card net-monitoring-card">
+        <div class="card-body">
+            <div class="section-heading">
+                <div>
+                    <h5 class="card-title mb-0">Monitoring Points</h5>
+                    <small class="text-muted">Devices on {{ selected_feeder.name|default:'this radial distributor' }}</small>
+                </div>
+                <i class="bi bi-cpu text-muted"></i>
+            </div>
+            <div class="net-device-table-wrap mt-3">
+                <table class="history-table">
+                    <thead><tr><th>Device</th><th>Type</th><th>Section</th><th>Status</th><th>Last Seen</th></tr></thead>
+                    <tbody>
+                        {% for device in selected_feeder.devices %}
+                        <tr>
+                            <td>{{ device.id }}</td><td>{{ device.type|default:'Sensor' }}</td><td>{{ device.section|default:'--' }}</td>
+                            <td>{% if device.status == 'offline' %}<span class="severity-badge severity-offline">Offline</span>{% elif device.status == 'fault' %}<span class="severity-badge severity-critical">Fault</span>{% else %}<span class="severity-badge severity-ok">Online</span>{% endif %}</td>
+                            <td>{{ device.last_seen|date:'H:i:s'|default:'--' }}</td>
+                        </tr>
+                        {% empty %}<tr><td colspan="5" class="history-empty">No devices reporting for this radial distributor.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <!-- Right: map + radial distributor list -->
     <div class="net-side-col">
         <div class="card net-map-card">
             <div class="card-body">
                 <div class="section-heading">
                     <div>
-                        <h5 class="card-title mb-0">Feeder Map</h5>
+                    <h5 class="card-title mb-0">Distributor Map</h5>
                         <small class="text-muted">Geographic layout from {{ substation.name|default:'substation' }}</small>
                     </div>
                     <i class="bi bi-geo-alt text-muted"></i>
                 </div>
-                <div id="feeder-map" class="net-map-wrap mt-3" data-selected-feeder="{{ selected_feeder.id|default:'' }}">
-                    <div class="net-map-fallback" data-map-fallback>
-                        <i class="bi bi-geo-alt" style="font-size:22px;"></i>
-                        Map will render once a valid Google Maps API key is configured.
+                <div class="net-map-stage mt-3">
+                    <div id="feeder-map" class="net-map-wrap" data-selected-feeder="{{ selected_feeder.id|default:'' }}">
+                        <div class="net-map-fallback" data-map-fallback>
+                            <i class="bi bi-geo-alt" style="font-size:22px;"></i>
+                            Map will render once a valid Google Maps API key is configured.
+                        </div>
                     </div>
+                    <div class="map-status-panel">
+                        <span class="map-panel-label">Focused distributor</span>
+                        <strong>{{ selected_feeder.id|default:'--' }} · {{ selected_feeder.length_km|default:'--' }} km</strong>
+                        <span class="map-panel-state status-{{ selected_feeder.status|default:'offline' }}"><i></i>{% if selected_feeder.status == 'fault' %}Fault route{% elif selected_feeder.status == 'offline' %}Offline route{% else %}Energized route{% endif %}</span>
+                    </div>
+                    <span class="map-north"><i class="bi bi-compass"></i> N</span>
                 </div>
                 <div class="distribution-legend net-map-legend">
                     <span><i class="is-substation"></i> Substation</span>
-                    <span><i class="is-ok"></i> Healthy feeder</span>
+                    <span><i class="is-ok"></i> Healthy distributor</span>
                     <span><i class="is-fault"></i> Fault detected</span>
                     <span><i class="is-offline"></i> Offline</span>
                 </div>
@@ -214,14 +232,14 @@
             <div class="card-body">
                 <div class="section-heading">
                     <div>
-                        <h5 class="card-title mb-0">Feeders</h5>
+                        <h5 class="card-title mb-0">Radial Distributors</h5>
                         <small class="text-muted">{{ feeders|length|default:0 }} on this substation</small>
                     </div>
                     <i class="bi bi-list-ul text-muted"></i>
                 </div>
                 <div class="net-list-search mt-3">
                     <i class="bi bi-search"></i>
-                    <input type="text" placeholder="Search feeders..." data-feeder-search oninput="window.FaultWatch && window.FaultWatch.filterFeederList(this.value)">
+                    <input type="text" placeholder="Search distributors..." data-feeder-search oninput="window.FaultWatch && window.FaultWatch.filterFeederList(this.value)">
                 </div>
                 <div class="net-feeder-list" data-feeder-list>
                     {% for f in feeders %}
@@ -236,7 +254,7 @@
                             <i class="bi bi-chevron-right"></i>
                         </a>
                     {% empty %}
-                        <p class="text-muted">No feeders configured for this substation yet.</p>
+                        <p class="text-muted">No radial distributors configured for this source yet.</p>
                     {% endfor %}
                 </div>
             </div>
@@ -244,60 +262,13 @@
     </div>
 </div>
 
-<!-- ========================= DEVICES + RECENT EVENTS ========================= -->
-<div class="dash-row net-bottom-row">
-    <div class="card h-100">
-        <div class="card-body">
-            <div class="section-heading">
-                <div>
-                    <h5 class="card-title mb-0">Monitoring Points</h5>
-                    <small class="text-muted">Reclosers &amp; sensors on {{ selected_feeder.name|default:'this feeder' }}</small>
-                </div>
-                <i class="bi bi-cpu text-muted"></i>
-            </div>
-            <div class="net-device-table-wrap mt-3">
-                <table class="history-table">
-                    <thead>
-                        <tr>
-                            <th>Device</th>
-                            <th>Type</th>
-                            <th>Section</th>
-                            <th>Status</th>
-                            <th>Last Seen</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for device in selected_feeder.devices %}
-                            <tr>
-                                <td>{{ device.id }}</td>
-                                <td>{{ device.type|default:'Sensor' }}</td>
-                                <td>{{ device.section|default:'--' }}</td>
-                                <td>
-                                    {% if device.status == 'offline' %}
-                                        <span class="severity-badge severity-offline">Offline</span>
-                                    {% elif device.status == 'fault' %}
-                                        <span class="severity-badge severity-critical">Fault</span>
-                                    {% else %}
-                                        <span class="severity-badge severity-ok">Online</span>
-                                    {% endif %}
-                                </td>
-                                <td>{{ device.last_seen|date:'H:i:s'|default:'--' }}</td>
-                            </tr>
-                        {% empty %}
-                            <tr><td colspan="5" class="history-empty">No devices reporting for this feeder.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <div class="card h-100">
+<!-- ========================= FULL-WIDTH RECENT EVENTS ========================= -->
+<div class="card net-events-card">
         <div class="card-body">
             <div class="section-heading">
                 <div>
                     <h5 class="card-title mb-0">Recent Fault Events</h5>
-                    <small class="text-muted">{{ selected_feeder.name|default:'This feeder' }} &middot; latest activity</small>
+                    <small class="text-muted">{{ selected_feeder.name|default:'This radial distributor' }} &middot; latest activity</small>
                 </div>
                 <a href="{% url 'monitoring:fault_history' %}" class="btn btn-sm btn-outline-custom">View all</a>
             </div>
@@ -311,11 +282,10 @@
                         </div>
                     </li>
                 {% empty %}
-                    <li class="event-empty">No recent events on this feeder.</li>
+                    <li class="event-empty">No recent events on this radial distributor.</li>
                 {% endfor %}
             </ul>
         </div>
-    </div>
 </div>
 {% endblock %}
 
@@ -333,6 +303,29 @@
             item.style.display = match ? '' : 'none';
         });
     };
+
+    // The industrial sensor follows the actual ESP32 heartbeat, not sample feeder state.
+    window.FaultWatch.refreshIndustrialSensor = function () {
+        var sensor = document.querySelector('[data-industrial-sensor]');
+        if (!sensor) { return; }
+        var devicesApi = (window.FaultWatch.config && window.FaultWatch.config.urls.devicesApi) || '/api/devices/';
+        fetch(devicesApi, { cache: 'no-store' })
+            .then(function (response) { if (!response.ok) { throw new Error('status unavailable'); } return response.json(); })
+            .then(function (data) {
+                var active = Boolean(data.online);
+                sensor.classList.toggle('is-active', active);
+                sensor.classList.toggle('is-unconnected', !active);
+                var label = sensor.querySelector('[data-industrial-sensor-label]');
+                if (label) { label.textContent = active ? 'ACTIVE' : 'NOT CONNECTED'; }
+            })
+            .catch(function () {
+                sensor.classList.remove('is-active'); sensor.classList.add('is-unconnected');
+                var label = sensor.querySelector('[data-industrial-sensor-label]');
+                if (label) { label.textContent = 'NOT CONNECTED'; }
+            });
+    };
+    window.FaultWatch.refreshIndustrialSensor();
+    setInterval(window.FaultWatch.refreshIndustrialSensor, 5000);
 
     window.FaultWatch.initFeederMap = function () {
         var mapEl = document.getElementById('feeder-map');
@@ -353,10 +346,19 @@
         var map = new google.maps.Map(mapEl, {
             center: center,
             zoom: 13,
-            disableDefaultUI: false,
+            disableDefaultUI: true,
+            zoomControl: true,
+            fullscreenControl: true,
             streetViewControl: false,
             mapTypeControl: false,
-            styles: [{ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] }]
+            styles: [
+                { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+                { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+                { featureType: 'landscape', stylers: [{ color: '#edf3ef' }] },
+                { featureType: 'water', stylers: [{ color: '#cfe4dd' }] },
+                { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
+                { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#75847d' }] }
+            ]
         });
 
         if (substation.lat && substation.lng) {
@@ -394,12 +396,29 @@
 
             var infoWindow = new google.maps.InfoWindow({
                 content: '<strong>' + feeder.name + '</strong><br>' +
+                    'Endpoint: ' + (feeder.endpoint_name || 'End of line') + '<br>' +
                     'Status: ' + feeder.status + '<br>' +
                     (feeder.load_pct !== undefined ? 'Load: ' + feeder.load_pct + '%' : '')
             });
             polyline.addListener('click', function (evt) {
                 infoWindow.setPosition(evt.latLng);
                 infoWindow.open(map);
+            });
+
+            var endpoint = path[path.length - 1];
+            new google.maps.Marker({
+                position: endpoint,
+                map: map,
+                title: feeder.endpoint_name || (feeder.name + ' endpoint'),
+                label: { text: feeder.id, color: '#ffffff', fontSize: '9px', fontWeight: '700' },
+                icon: {
+                    path: google.maps.SymbolPath.CIRCLE,
+                    scale: isSelected ? 11 : 9,
+                    fillColor: statusColor[feeder.status] || statusColor.ok,
+                    fillOpacity: 1,
+                    strokeColor: '#ffffff',
+                    strokeWeight: 2
+                }
             });
 
             path.forEach(function (pt) {
