@@ -800,7 +800,9 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .net-device-table-wrap { max-height: 320px; overflow-y: auto; }
 
 /* --- Devices page --------------------------------------------------------- */
-.devices-page { max-width: 1180px; }
+.devices-page { width: 100%; max-width: 1180px; }
+/* The expanded workspace is available to the Devices grid once navigation is collapsed. */
+.sidebar-collapsed .devices-page { max-width: none; }
 .devices-heading { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; margin-bottom:22px; }
 .page-kicker, .component-type { margin:0 0 4px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-size:10px; font-weight:800; }
 .devices-heading h1 { margin:0; font-size:28px; font-weight:800; }.devices-heading p:not(.page-kicker) { margin:6px 0 0; color:var(--muted); }
