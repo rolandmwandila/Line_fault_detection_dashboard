@@ -29,7 +29,7 @@
     <div class="history-filter-actions"><button class="btn history-search" type="submit">Generate</button></div>
 </form>
 
-<section class="history-card mb-4">
+<section class="history-card report-summary-card mb-4">
     <div class="history-table-heading">
         <div><h2>{{ period_label }}</h2><p>{{ summary.total_readings }} readings &middot; {{ summary.total_faults }} fault event(s)</p></div>
         <div class="report-actions">
@@ -38,7 +38,7 @@
         </div>
     </div>
 
-    <section class="history-kpis" style="margin-top: 20px;">
+    <section class="history-kpis report-summary-kpis">
         <article class="history-kpi"><span>Average load</span><strong>{{ summary.avg_load }}%</strong><small>Across the period</small></article>
         <article class="history-kpi"><span>Peak load</span><strong>{{ summary.peak_load }}%</strong><small>Highest recorded</small></article>
         <article class="history-kpi"><span>Total energy</span><strong>{{ summary.total_energy_kwh }} kWh</strong><small>All radial distributors combined</small></article>
