@@ -39,6 +39,20 @@ class SensorReadingAPITest(APITestCase):
         self.assertEqual(reading.fault_status, True)
         self.assertEqual(reading.fault_type, 'Line-to-line')
 
+    def test_esp32_reading_without_timestamp_uses_server_time(self):
+        payload = {
+            'device_identifier': 'esp32-01',
+            'phase_r_voltage': 12.0, 'phase_y_voltage': 12.0, 'phase_b_voltage': 12.0,
+            'phase_r_current': 0.0, 'phase_y_current': 0.0, 'phase_b_current': 0.0,
+            'frequency': 50.0, 'power_factor': 0.95,
+            'active_power': 0.0, 'system_load': 0.0, 'fault_status': False,
+        }
+
+        response = self.client.post(reverse('monitoring:api_readings'), payload, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNotNone(SensorReading.objects.get().timestamp)
+
     def test_dashboard_api_returns_latest_reading(self):
         device = Device.objects.create(identifier='esp32-01', name='ESP32 Device')
         SensorReading.objects.create(

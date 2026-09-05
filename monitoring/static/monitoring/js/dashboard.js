@@ -198,7 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (el && Number.isFinite(Number(values[metric]))) el.textContent = Number(values[metric]).toFixed(digits);
                         };
                         setPhase('voltage', 1);
-                        setPhase('current', 2);
+                        setPhase('current', 1);
                         setPhase('power', 2);
                     });
                 }

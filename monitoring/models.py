@@ -27,6 +27,8 @@ class Feeder(models.Model):
 
     class Meta:
         ordering = ['name']
+        verbose_name = 'Tap_source'
+        verbose_name_plural = 'Tap_source'
 
     def __str__(self):
         return f'{self.code} - {self.name}'

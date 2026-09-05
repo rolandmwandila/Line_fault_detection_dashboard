@@ -45,14 +45,14 @@ class DashboardAPIView(APIView):
         summary = selectors.dashboard_summary()
         events = selectors.recent_events(limit=8)
         latest = summary['latest_reading']
-        # Severity breakdown of current active faults, for the donut chart.
-        severity_rows = SensorReading.objects.filter(fault_status=True).values('severity').annotate(count=Count('id'))
         severity_breakdown = {'critical': 0, 'major': 0, 'minor': 0}
-        for row in severity_rows:
-            key = row['severity'] or 'minor'
-            severity_breakdown[key] = row['count']
+        for fault in selectors.current_fault_readings():
+            key = fault.severity or 'minor'
+            severity_breakdown[key] += 1
         data = {
             'system_health': summary['system_health'],
+            'latest': SensorReadingSerializer(latest).data if latest else None,
+            'total_faults': SensorReading.objects.filter(fault_status=True).count(),
             'severity_breakdown': severity_breakdown,
             'active_faults': summary['active_faults'],
             'faults_today': summary['faults_today'],
@@ -88,15 +88,37 @@ class DashboardAPIView(APIView):
 def dashboard(request):
     summary = selectors.dashboard_summary()
     events = selectors.recent_events(limit=8)
-    severity_rows = SensorReading.objects.filter(fault_status=True).values('severity').annotate(count=Count('id'))
     severity_breakdown = {'critical': 0, 'major': 0, 'minor': 0}
-    for row in severity_rows:
-        key = row['severity'] or 'minor'
-        severity_breakdown[key] = row['count']
+    for fault in selectors.current_fault_readings():
+        key = fault.severity or 'minor'
+        severity_breakdown[key] += 1
+    latest = summary['latest_reading']
+    industrial_status = 'fault' if latest and latest.fault_status else ('ok' if latest else 'offline')
+    industrial_distributor = {
+        'name': 'Source 1 — Industrial Zone',
+        'status': industrial_status,
+        'load_pct': latest.system_load if latest else None,
+        'voltage': ((latest.phase_r_voltage + latest.phase_y_voltage + latest.phase_b_voltage) / 3) if latest else None,
+        'current': ((latest.phase_r_current + latest.phase_y_current + latest.phase_b_current) / 3) if latest else None,
+        # Matches the transformer-to-endpoint span shown on the network map.
+        'length_km': 0.8,
+        'sections': [
+            {
+                'distance_km': 0.16,
+                'start_km': round((index - 1) * 0.16, 2),
+                'end_km': round(index * 0.16, 2),
+                'fault_distance_km': 0.4 if latest and latest.fault_status and index == 3 else None,
+                'status': 'fault' if latest and latest.fault_status and index == 3 else industrial_status if industrial_status == 'offline' else 'ok',
+            }
+            for index in range(1, 6)
+        ],
+    }
     return render(request, 'monitoring/dashboard.html', {
         **summary,
         'events': events,
         'severity_breakdown': severity_breakdown,
+        'industrial_distributor': industrial_distributor,
+        'industrial_sensor_online': selectors.device_inventory()['online'],
     })
 
 
@@ -140,16 +162,27 @@ def distribution_network(request):
 
     substation = {
         "name": "Chitawira Substation",
+        "transformer_id": "TX-01",
         "lat": -15.8103231,
         "lng": 35.0267171,
     }
+
+    # The 400 V F1 span begins at the transformer secondary and ends at the
+    # industrial-estate endpoint. 0.8 km is a practical LV distributor span.
+    industrial_line_path = [
+        [-15.8103231, 35.0267171], [-15.8137, 35.0289],
+        [-15.8170, 35.0294],
+    ]
+
+    industrial_span_km = 0.8
+    industrial_section_km = round(industrial_span_km / 5, 1)
     
     feeders = [
         {
             "id": "F1",
             "name": "Source 1 — Industrial Zone",
             "status": "fault",          # 'ok' | 'fault' | 'offline'
-            "length_km": 10,
+            "length_km": industrial_span_km,
             "load_pct": 78.4,
             "endpoint_name": "Industrial Estate",
             "voltage": 398.2,
@@ -157,11 +190,11 @@ def distribution_network(request):
             "power": 27.3,
             "last_updated": now,
             "sections": [
-                {"distance_km": 2, "status": "ok", "voltage": 400.1, "current": 40.2, "last_updated": now},
-                {"distance_km": 2, "status": "ok", "voltage": 399.8, "current": 41.0, "last_updated": now},
-                {"distance_km": 2, "status": "fault", "voltage": 210.4, "current": 88.5, "last_updated": now},
-                {"distance_km": 2, "status": "ok", "voltage": 0, "current": 0, "last_updated": now},
-                {"distance_km": 2, "status": "ok", "voltage": 0, "current": 0, "last_updated": now},
+                {"distance_km": industrial_section_km, "status": "ok", "voltage": 400.1, "current": 40.2, "last_updated": now},
+                {"distance_km": industrial_section_km, "status": "ok", "voltage": 399.8, "current": 41.0, "last_updated": now},
+                {"distance_km": industrial_section_km, "status": "fault", "voltage": 210.4, "current": 88.5, "last_updated": now},
+                {"distance_km": industrial_section_km, "status": "ok", "voltage": 0, "current": 0, "last_updated": now},
+                {"distance_km": industrial_section_km, "status": "ok", "voltage": 0, "current": 0, "last_updated": now},
             ],
             "devices": [
                 {"id": "R-101", "type": "Recloser", "section": "Section 3", "status": "fault", "last_seen": now},
@@ -228,65 +261,80 @@ def distribution_network(request):
     )
     if esp32_reading:
         industrial = feeders[0]
+        phase_voltages = (
+            esp32_reading.phase_r_voltage,
+            esp32_reading.phase_y_voltage,
+            esp32_reading.phase_b_voltage,
+        )
+        line_is_deenergized = all(voltage == 0 for voltage in phase_voltages)
+        industrial_status = (
+            'fault' if esp32_reading.fault_status
+            else 'offline' if line_is_deenergized
+            else 'ok'
+        )
         industrial.update({
-            'status': 'fault' if esp32_reading.fault_status else ('ok' if esp32_reading.device.is_online else 'offline'),
+            'status': industrial_status,
             'load_pct': esp32_reading.system_load,
             'voltage': (esp32_reading.phase_r_voltage + esp32_reading.phase_y_voltage + esp32_reading.phase_b_voltage) / 3,
             'current': (esp32_reading.phase_r_current + esp32_reading.phase_y_current + esp32_reading.phase_b_current) / 3,
             'power': esp32_reading.active_power,
             'last_updated': esp32_reading.timestamp,
         })
+        fault_distance = esp32_reading.fault_distance
+        if fault_distance is not None:
+            fault_distance = max(0, min(fault_distance, industrial_span_km))
+        section_start = 0
         for section in industrial['sections']:
+            section_end = section_start + section['distance_km']
+            is_fault_section = (
+                esp32_reading.fault_status
+                and fault_distance is not None
+                and section_start <= fault_distance <= section_end
+            )
             section.update({
-                'status': 'fault' if esp32_reading.fault_status else 'ok',
+                'status': 'fault' if is_fault_section else industrial_status,
                 'voltage': industrial['voltage'], 'current': industrial['current'],
                 'last_updated': esp32_reading.timestamp,
             })
+            section_start = section_end
+
+    for feeder in feeders:
+        distance = 0
+        for section in feeder['sections']:
+            section['start_km'] = distance
+            distance += section['distance_km']
+            section['end_km'] = distance
+            if section['status'] == 'fault':
+                section['fault_distance_km'] = (
+                    fault_distance if esp32_reading and esp32_reading.fault_status and fault_distance is not None
+                    else round(section['start_km'] + section['distance_km'] / 2, 1)
+                )
 
     selected_id = request.GET.get("feeder")
     selected_feeder = next((f for f in feeders if f["id"] == selected_id), feeders[0])
+    industrial_faults = []
+    if esp32_reading and esp32_reading.fault_status and esp32_reading.fault_distance is not None:
+        distance_km = max(0, min(esp32_reading.fault_distance, industrial_span_km))
+        industrial_faults.append({
+            'distance_km': distance_km,
+            'label': f'{esp32_reading.fault_type or "Fault"} at {distance_km:.2f} km from TX-01',
+        })
     feeders_geojson = [
         {
             "id": "F1",
             "name": "Source 1 — Industrial Zone",
-            "status": "fault",
-            "load_pct": 78.4,
+            "status": feeders[0]['status'],
+            "load_pct": feeders[0]['load_pct'],
+            "source_voltage": "11 kV",
+            "distribution_voltage": "400 V",
+            "length_km": industrial_span_km,
             "endpoint_name": "Industrial Estate",
-            "path": [
-                [-15.8103231, 35.0267171],
-                [-15.8303431, 35.028222],
-                [-15.858710, 35.0343751],
-                [-15.868910, 35.10895],
+            # The first point is the transformer/tap position. The route then
+            # follows one radial 400 V distributor away from that point.
+            "path": industrial_line_path,
+            "faults": industrial_faults if esp32_reading else [
+                {"lat": -15.8137, "lng": 35.0289, "label": "Section 3 LG fault · 0.4 km from TX-01"},
             ],
-            "faults": [
-                {"lat": -15.8434865, "lng": 35.029840, "label": "Section 3 LG fault"},
-            ],
-        },
-        {
-            "id": "F2",
-            "name": "Source 2 — Residential East",
-            "status": "ok",
-            "load_pct": 52.1,
-            "endpoint_name": "Residential East",
-            "path": [
-                [-15.8103231, 35.0267171],
-                [-15.7903031, 35.0412171],
-                [-15.7702831, 35.0557171],
-            ],
-            "faults": [],
-        },
-        {
-            "id": "F3",
-            "name": "Source 3 — Commercial Centre",
-            "status": "offline",
-            "load_pct": 0,
-            "endpoint_name": "Commercial Centre",
-            "path": [
-                [-15.8103231, 35.0267171],
-                [-15.8103231, 35.0067171],
-                [-15.8103231, 34.9867171],
-            ],
-            "faults": [],
         },
     ]
 
@@ -468,6 +516,7 @@ def reports_view(request):
         'summary': summary,
         'recommendations': recommendations,
         'export_params': export_params,
+        'generated_at': timezone.localtime().strftime('%d %b %Y, %H:%M'),
     })
 
 

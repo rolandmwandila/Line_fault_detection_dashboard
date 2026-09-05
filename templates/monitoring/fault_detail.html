@@ -87,7 +87,7 @@
     <h5>Raw Reading</h5>
     <p class="text-muted">Full measurement captured at the time of this fault.</p>
     <div class="fault-detail-facts">
-        <div class="fault-fact"><span>Supply Type</span><strong>{% if fault.frequency == 0 %}DC{% else %}{{ fault.frequency|floatformat:2 }} Hz{% endif %}</strong></div>
+        <div class="fault-fact"><span>Supply Type</span><strong>12 VAC{% if fault.frequency %} &middot; {{ fault.frequency|floatformat:2 }} Hz{% endif %}</strong></div>
         <div class="fault-fact"><span>Power Factor</span><strong>{{ fault.power_factor|floatformat:2 }}</strong></div>
         <div class="fault-fact"><span>Active Power</span><strong>{{ fault.active_power|floatformat:1 }} W</strong></div>
         <div class="fault-fact"><span>System Load</span><strong>{{ fault.system_load|floatformat:1 }}%</strong></div>

@@ -86,14 +86,16 @@
             <div class="card-body">
                 <div class="section-heading">
                     <div>
-                        <h5 class="card-title mb-0">Distribution Network Overview</h5>
-                        <small class="text-muted">Substation to end-of-line &middot; 5 sections, 2&nbsp;km apart</small>
+                        <h5 class="card-title mb-0">Industrial Distributor Overview</h5>
+                        <small class="text-muted">11 kV intake to 400 V industrial loads &middot; live protection path</small>
                     </div>
                     <i class="bi bi-diagram-3 text-muted"></i>
                 </div>
 
-                {% with fs=fault_section|default:0 %}
-                <div class="distribution-diagram">
+                {% with industrial=industrial_distributor source_name="Chitawira Substation" %}
+                {% include 'includes/industrial_distributor_schematic.html' %}
+                {% endwith %}
+                <div class="distribution-diagram d-none">
                     <div class="distribution-track">
                         <div class="dist-node">
                             <div class="dist-node-icon"><i class="bi bi-building"></i></div>
@@ -175,7 +177,6 @@
                         <span><i class="swatch neutral"></i> Neutral</span>
                     </div>
                 </div>
-                {% endwith %}
             </div>
         </div>
     </div>
@@ -185,8 +186,8 @@
             <div class="card-body">
                 <div class="section-heading">
                     <div>
-                        <h5 class="card-title mb-0">Voltage &amp; Current</h5>
-                        <small class="text-muted">Live readings</small>
+                        <h5 class="card-title mb-0">Three-Phase Waveform</h5>
+                        <small class="text-muted">Synthetic 50 Hz view from single-phase RMS input</small>
                     </div>
                     <i class="bi bi-activity text-muted"></i>
                 </div>
@@ -221,8 +222,8 @@
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong data-phase="r-current">{{ phase_r.current|floatformat:2|default:'--' }}</strong>
-                        <span>Amps</span>
+                        <strong data-phase="r-current">{{ phase_r.current|floatformat:1|default:'--' }}</strong>
+                        <span>mA</span>
                     </div>
                 </div>
                 <div class="phase-summary-row">
@@ -236,8 +237,8 @@
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong data-phase="y-current">{{ phase_y.current|floatformat:2|default:'--' }}</strong>
-                        <span>Amps</span>
+                        <strong data-phase="y-current">{{ phase_y.current|floatformat:1|default:'--' }}</strong>
+                        <span>mA</span>
                     </div>
                 </div>
                 <div class="phase-summary-row">
@@ -251,8 +252,8 @@
                         <span>Volts</span>
                     </div>
                     <div class="phase-summary-metric">
-                        <strong data-phase="b-current">{{ phase_b.current|floatformat:2|default:'--' }}</strong>
-                        <span>Amps</span>
+                        <strong data-phase="b-current">{{ phase_b.current|floatformat:1|default:'--' }}</strong>
+                        <span>mA</span>
                     </div>
                 </div>
             </div>
@@ -371,28 +372,54 @@
             };
         }
 
+        // The sensors report RMS values, not instantaneous samples. Reconstruct
+        // one electrical cycle so the single-phase source can be inspected as
+        // a balanced three-phase simulation with 120-degree phase separation.
+        function lastOrDefault(series, fallback) {
+            for (var i = series.length - 1; i >= 0; i -= 1) {
+                if (typeof series[i] === 'number' && isFinite(series[i])) return series[i];
+            }
+            return fallback;
+        }
+
+        function syntheticWaveform(phaseSeries, fallback, phaseOffset) {
+            var points = [];
+            var rms = lastOrDefault(phaseSeries, fallback);
+            var peak = rms * Math.sqrt(2);
+            for (var degree = 0; degree <= 360; degree += 5) {
+                points.push(peak * Math.sin((degree + phaseOffset) * Math.PI / 180));
+            }
+            return points;
+        }
+
         function renderWhenReady() {
             if (typeof Chart === 'undefined') { return; }
+            if (document.documentElement.dataset.theme === 'dark') {
+                Chart.defaults.color = '#b9cfc5';
+                Chart.defaults.borderColor = '#284438';
+            }
             var data = window.FaultWatch.dashboardBootstrap;
 
-            // --- Voltage & current live chart (all 3 phases, both quantities) ---
+            // --- Synthetic instantaneous waveform from RMS telemetry ---
             var vcEl = document.getElementById('voltage-current-chart');
             if (vcEl) {
                 var v = toPhaseSeries(data.voltageTrend);
                 var c = toPhaseSeries(data.currentTrend);
-                var labels = v.labels.length ? v.labels : c.labels;
+                var labels = [];
+                for (var degree = 0; degree <= 360; degree += 5) labels.push(degree + '°');
+                var phaseOffsets = { r: 0, y: 120, b: 240 };
 
                 new Chart(vcEl, {
                     type: 'line',
                     data: {
                         labels: labels,
                         datasets: [
-                            { label: 'Voltage R', data: v.r, borderColor: '#c94b3f', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Voltage Y', data: v.y, borderColor: '#f5b400', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Voltage B', data: v.b, borderColor: '#2f6fb0', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Current R', data: c.r, borderColor: '#c94b3f', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
-                            { label: 'Current Y', data: c.y, borderColor: '#f5b400', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
-                            { label: 'Current B', data: c.b, borderColor: '#2f6fb0', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 }
+                            { label: 'Voltage R (0°)', data: syntheticWaveform(v.r, 12, phaseOffsets.r), borderColor: '#c94b3f', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Voltage Y (120°)', data: syntheticWaveform(v.y, 12, phaseOffsets.y), borderColor: '#f5b400', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Voltage B (240°)', data: syntheticWaveform(v.b, 12, phaseOffsets.b), borderColor: '#2f6fb0', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Current R (0°)', data: syntheticWaveform(c.r, 300, phaseOffsets.r), borderColor: '#c94b3f', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
+                            { label: 'Current Y (120°)', data: syntheticWaveform(c.y, 300, phaseOffsets.y), borderColor: '#f5b400', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
+                            { label: 'Current B (240°)', data: syntheticWaveform(c.b, 300, phaseOffsets.b), borderColor: '#2f6fb0', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 }
                         ]
                     },
                     options: {
@@ -400,8 +427,8 @@
                         maintainAspectRatio: false,
                         interaction: { mode: 'index', intersect: false },
                         scales: {
-                            y: { type: 'linear', position: 'left', title: { display: true, text: 'Volts' } },
-                            y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Amps' } },
+                            y: { type: 'linear', position: 'left', title: { display: true, text: 'Instantaneous volts (AC)' } },
+                            y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Instantaneous current (mA)' } },
                             x: { display: true }
                         },
                         plugins: {
@@ -438,6 +465,8 @@
             var loadEl = document.getElementById('total-load-chart');
             if (loadEl) {
                 var loadSeries = toSeries(data.loadTrend);
+                var loadLineColor = document.documentElement.dataset.theme === 'dark' ? '#f5b400' : '#0d3b2c';
+                var loadFillColor = document.documentElement.dataset.theme === 'dark' ? 'rgba(245,180,0,.12)' : 'rgba(13,59,44,.08)';
                 new Chart(loadEl, {
                     type: 'line',
                     data: {
@@ -445,8 +474,8 @@
                         datasets: [{
                             label: 'Load (%)',
                             data: loadSeries.map(function (p) { return p.value; }),
-                            borderColor: '#0d3b2c',
-                            backgroundColor: 'rgba(13,59,44,.08)',
+                            borderColor: loadLineColor,
+                            backgroundColor: loadFillColor,
                             fill: true,
                             tension: .35,
                             pointRadius: 0,

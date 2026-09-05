@@ -13,9 +13,10 @@ from django.utils.dateparse import parse_date
 
 from .models import Device, Feeder, SensorReading
 
-# Frequency band used only for AC readings. A frequency of 0 denotes DC.
+# Frequency band used by the 12 VAC distribution network.
 FREQUENCY_NOMINAL_LOW = 49.5
 FREQUENCY_NOMINAL_HIGH = 50.5
+MILLIAMPS_PER_AMP = 1_000
 
 HEALTH_HEALTHY = 'healthy'
 HEALTH_WARNING = 'warning'
@@ -40,6 +41,19 @@ def device_inventory():
         {'name': 'VCC <25 V — Line R', 'role': 'Voltage sensor', 'channel': 'GPIO 5'},
         {'name': 'VCC <25 V — Line Y', 'role': 'Voltage sensor', 'channel': 'GPIO 6'},
         {'name': 'VCC <25 V — Line B', 'role': 'Voltage sensor', 'channel': 'GPIO 7'},
+    ]
+    components = [
+        {'name': 'ESP32-S3 controller', 'role': 'Wi-Fi telemetry controller', 'channel': 'Wi-Fi / HTTP API'},
+        {'name': '4-channel relay module', 'role': 'Fault isolation relay', 'channel': 'Relay channels 1-4'},
+        {'name': 'GSM module', 'role': 'Remote communications', 'channel': 'UART (to be assigned)'},
+        {'name': 'GPS module', 'role': 'Location and time source', 'channel': 'UART (to be assigned)'},
+        {'name': 'ACS712-5A - Neutral', 'role': 'AC current sensor', 'channel': 'GPIO 1'},
+        {'name': 'ACS712-5A - Line R', 'role': 'AC current sensor', 'channel': 'GPIO 2'},
+        {'name': 'ACS712-5A - Line Y', 'role': 'AC current sensor', 'channel': 'GPIO 3'},
+        {'name': 'ACS712-5A - Line B', 'role': 'AC current sensor', 'channel': 'GPIO 4'},
+        {'name': 'Isolated 12 VAC RMS sensor - Line R', 'role': 'AC voltage sensor', 'channel': 'GPIO 5'},
+        {'name': 'Isolated 12 VAC RMS sensor - Line Y', 'role': 'AC voltage sensor', 'channel': 'GPIO 6'},
+        {'name': 'Isolated 12 VAC RMS sensor - Line B', 'role': 'AC voltage sensor', 'channel': 'GPIO 7'},
     ]
     for component in components:
         component['status'] = status
@@ -74,6 +88,21 @@ def system_health(active_faults, offline_devices, latest_reading):
     return HEALTH_HEALTHY
 
 
+def current_fault_readings():
+    """Return one currently faulted latest reading per active device.
+
+    Telemetry is stored every few seconds, so counting every historical fault
+    sample would leave an alarm active even after a later healthy heartbeat.
+    Historical rows remain available for fault trends and reports.
+    """
+    current_faults = []
+    for device in Device.objects.filter(is_active=True):
+        latest = device.readings.order_by('-timestamp').first()
+        if latest and latest.fault_status:
+            current_faults.append(latest)
+    return current_faults
+
+
 def dashboard_summary():
     """Aggregate all figures the dashboard/overview needs in one pass."""
     now = timezone.now()
@@ -82,7 +111,8 @@ def dashboard_summary():
 
     latest_reading = SensorReading.objects.select_related('device').order_by('-timestamp').first()
 
-    active_faults = SensorReading.objects.filter(fault_status=True).count()
+    active_fault_readings = current_fault_readings()
+    active_faults = len(active_fault_readings)
     faults_today = SensorReading.objects.filter(timestamp__date=today, fault_status=True).count()
 
     online_devices, offline_devices = device_status_counts()
@@ -108,16 +138,16 @@ def dashboard_summary():
     }
     current_trend = {
         'labels': trend_labels,
-        'r': [round(r.phase_r_current, 3) for r in trend_qs],
-        'y': [round(r.phase_y_current, 3) for r in trend_qs],
-        'b': [round(r.phase_b_current, 3) for r in trend_qs],
+        'r': [round(r.phase_r_current * MILLIAMPS_PER_AMP, 1) for r in trend_qs],
+        'y': [round(r.phase_y_current * MILLIAMPS_PER_AMP, 1) for r in trend_qs],
+        'b': [round(r.phase_b_current * MILLIAMPS_PER_AMP, 1) for r in trend_qs],
     }
     phase_summary = {
-        'r': {'voltage': latest_reading.phase_r_voltage, 'current': latest_reading.phase_r_current,
+        'r': {'voltage': latest_reading.phase_r_voltage, 'current': latest_reading.phase_r_current * MILLIAMPS_PER_AMP,
               'power': latest_reading.phase_r_voltage * latest_reading.phase_r_current},
-        'y': {'voltage': latest_reading.phase_y_voltage, 'current': latest_reading.phase_y_current,
+        'y': {'voltage': latest_reading.phase_y_voltage, 'current': latest_reading.phase_y_current * MILLIAMPS_PER_AMP,
               'power': latest_reading.phase_y_voltage * latest_reading.phase_y_current},
-        'b': {'voltage': latest_reading.phase_b_voltage, 'current': latest_reading.phase_b_current,
+        'b': {'voltage': latest_reading.phase_b_voltage, 'current': latest_reading.phase_b_current * MILLIAMPS_PER_AMP,
               'power': latest_reading.phase_b_voltage * latest_reading.phase_b_current},
     } if latest_reading else {'r': {}, 'y': {}, 'b': {}}
     energy_trend = [round(r.energy_kwh, 3) for r in trend_qs]

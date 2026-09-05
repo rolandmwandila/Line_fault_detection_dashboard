@@ -28,7 +28,10 @@ GOOGLE_MAPS_API_KEY='AIzaSyAGl59DQVjL__3L-Ee5Y7dCtTUlBh7IGuo'
 # GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY','')
 DEBUG = True
 
-ALLOWED_HOSTS = []
+# Local development addresses, plus optional comma-separated hosts for a
+# different LAN address or a deployed environment.
+ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '192.168.1.151']
+ALLOWED_HOSTS += [host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if host.strip()]
 
 
 # Application definition

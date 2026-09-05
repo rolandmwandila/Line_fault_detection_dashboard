@@ -8,6 +8,7 @@ building this without a live server available.
 import csv
 import io
 from datetime import datetime
+from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -88,33 +89,64 @@ def _styles():
     return styles
 
 
-def _cover_page(story, styles, context):
-    story.append(Spacer(1, 40 * mm))
-    logo = Table([[Paragraph('FaultWatch', ParagraphStyle('logo', fontSize=20, textColor=colors.white, fontName='Helvetica-Bold'))]],
-                 colWidths=[60 * mm], rowHeights=[16 * mm])
-    logo.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), BRAND_GOLD),
-        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
-    story.append(logo)
-    story.append(Spacer(1, 14 * mm))
-    story.append(Paragraph(context.get('title', 'Electrical Fault &amp; Performance Report'), styles['ReportTitle']))
-    story.append(Paragraph(context.get('period_label', ''), styles['CoverSub']))
-    story.append(Spacer(1, 6 * mm))
-    story.append(Paragraph(f"Generated: {context['generated_at']}", styles['CoverSub']))
-    story.append(Paragraph('Prepared by the FaultWatch Distribution Monitoring System', styles['CoverSub']))
+def _cover_page(story, doc):
+    """Reserve a full first page; its artwork is drawn on the canvas."""
+    # Frames reserve a small internal padding, so leave it clear of the edge.
+    story.append(Spacer(1, doc.height - 12 * mm))
     story.append(PageBreak())
 
 
-def _cover_background(cnv, doc):
+def _cover_background(cnv, doc, context):
     if cnv.getPageNumber() != 1:
         return
     width, height = letter
-    cnv.setFillColor(BRAND_GREEN_DARK)
+    cover_green = colors.HexColor('#003b1d')
+    cover_gold = colors.HexColor('#866900')
+    logo_gray = colors.HexColor('#404040')
+    cnv.setFillColor(cover_green)
     cnv.rect(0, 0, width, height, fill=1, stroke=0)
-    cnv.setFillColor(BRAND_GREEN)
-    cnv.rect(0, 0, width, 8 * mm, fill=1, stroke=0)
+    cnv.setFillColor(cover_gold)
+    cnv.rect(0, height - 15 * mm, width, 15 * mm, fill=1, stroke=0)
+    cnv.rect(0, 0, width, 15 * mm, fill=1, stroke=0)
+
+    logo_w, logo_h = 150 * mm, 28 * mm
+    logo_x, logo_y = (width - logo_w) / 2, 198 * mm
+    cnv.setFillColor(logo_gray)
+    cnv.setStrokeColor(colors.black)
+    cnv.setLineWidth(1.5)
+    cnv.roundRect(logo_x, logo_y, logo_w, logo_h, 6 * mm, fill=1, stroke=1)
+    cnv.setFont('Helvetica-Bold', 28)
+    cnv.setFillColor(colors.white)
+    cnv.drawCentredString(width / 2 - 18 * mm, logo_y + 9.5 * mm, 'FAULT')
+    cnv.setFillColor(BRAND_GOLD)
+    cnv.drawCentredString(width / 2 + 42 * mm, logo_y + 9.5 * mm, 'WATCH')
+
+    # Decorative lightning bolt behind the cover text.
+    bolt_x = width / 2
+    bolt = [(bolt_x - 11 * mm, 196 * mm), (bolt_x - 29 * mm, 137 * mm),
+            (bolt_x - 10 * mm, 137 * mm), (bolt_x - 22 * mm, 99 * mm),
+            (bolt_x + 21 * mm, 35 * mm), (bolt_x + 5 * mm, 99 * mm),
+            (bolt_x + 14 * mm, 123 * mm), (bolt_x - 6 * mm, 157 * mm)]
+    path = cnv.beginPath()
+    path.moveTo(*bolt[0])
+    for point in bolt[1:]:
+        path.lineTo(*point)
+    path.close()
+    cnv.setFillColor(cover_gold)
+    cnv.setStrokeColor(colors.black)
+    cnv.setLineWidth(1.3)
+    cnv.drawPath(path, fill=1, stroke=1)
+
+    cnv.setFillColor(colors.white)
+    cnv.setFont('Helvetica-Bold', 22)
+    cnv.drawCentredString(width / 2, 177 * mm, 'Electrical Fault & Performance Report')
+    cnv.setFont('Helvetica-Bold', 16)
+    cnv.drawString(35 * mm, 143 * mm, context.get('period_label', 'Daily Report'))
+    cnv.drawString(35 * mm, 128 * mm, f"Generated: {context['generated_at']}")
+    cnv.setFont('Helvetica-Bold', 15)
+    cnv.drawCentredString(width / 2, 88 * mm, 'Prepared by')
+    cnv.setFont('Helvetica-Bold', 14)
+    cnv.drawCentredString(width / 2, 74 * mm, 'the FaultWatch Distribution Monitoring Team')
 
 
 def _kv_table(rows, col_widths=(60 * mm, 60 * mm)):
@@ -182,11 +214,13 @@ def render_fault_report_pdf(context):
     doc = BaseDocTemplate(buffer, pagesize=letter, topMargin=22 * mm, bottomMargin=22 * mm,
                            leftMargin=20 * mm, rightMargin=20 * mm)
     frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id='normal')
-    doc.addPageTemplates([PageTemplate(id='main', frames=[frame], onPage=_cover_background)])
+    doc.addPageTemplates([PageTemplate(
+        id='main', frames=[frame], onPage=lambda cnv, page_doc: _cover_background(cnv, page_doc, context)
+    )])
 
     summary = context['summary']
     story = []
-    _cover_page(story, styles, context)
+    _cover_page(story, doc)
 
     # Executive summary
     story.append(Paragraph('Executive Summary', styles['SectionHeading']))
@@ -394,12 +428,15 @@ if __name__ == '__main__':
         ],
     }
 
+    smoke_dir = Path('tmp/pdfs')
+    smoke_dir.mkdir(parents=True, exist_ok=True)
+    pdf_path = smoke_dir / 'report_smoke_test.pdf'
     pdf_bytes = render_fault_report_pdf(test_context)
-    with open('/tmp/report_smoke_test.pdf', 'wb') as f:
+    with pdf_path.open('wb') as f:
         f.write(pdf_bytes)
     print(f'PDF generated: {len(pdf_bytes)} bytes')
 
     csv_text = render_report_csv(test_context)
-    with open('/tmp/report_smoke_test.csv', 'w') as f:
+    with (smoke_dir / 'report_smoke_test.csv').open('w', newline='') as f:
         f.write(csv_text)
     print(f'CSV generated: {len(csv_text)} chars')

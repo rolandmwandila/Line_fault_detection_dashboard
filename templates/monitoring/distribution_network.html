@@ -98,6 +98,9 @@
                 </div>
             </div>
 
+            {% if selected_feeder.id == 'F1' %}
+                {% with industrial=selected_feeder source_name=substation.name %}{% include 'includes/industrial_distributor_schematic.html' %}{% endwith %}
+            {% else %}
             <!-- Electrical single-line: one source bus feeding radial distributors. -->
             <section class="radial-topology" aria-label="Radial distribution topology">
                 <div class="topology-heading">
@@ -127,6 +130,7 @@
                 </div>
                 <div class="topology-key" aria-label="Topology key"><span><i class="key-line energized"></i> Energized line</span><span><i class="key-line faulted"></i> Fault / isolated section</span><span><i class="key-dot"></i> Feeder tap point</span><span><i class="key-sensor"></i> Connected sensor</span><span><i class="key-tick"></i> Distance chainage</span></div>
             </section>
+            {% endif %}
 
             <!-- Section-by-section table -->
             <div class="net-section-table-wrap">
@@ -201,7 +205,7 @@
                 <div class="section-heading">
                     <div>
                     <h5 class="card-title mb-0">Distributor Map</h5>
-                        <small class="text-muted">Geographic layout from {{ substation.name|default:'substation' }}</small>
+                        <small class="text-muted">400 V line span measured from transformer to endpoint</small>
                     </div>
                     <i class="bi bi-geo-alt text-muted"></i>
                 </div>
@@ -220,7 +224,7 @@
                     <span class="map-north"><i class="bi bi-compass"></i> N</span>
                 </div>
                 <div class="distribution-legend net-map-legend">
-                    <span><i class="is-substation"></i> Substation</span>
+                    <span><i class="is-substation"></i> 11 kV feeder tap / transformer</span>
                     <span><i class="is-ok"></i> Healthy distributor</span>
                     <span><i class="is-fault"></i> Fault detected</span>
                     <span><i class="is-offline"></i> Offline</span>
@@ -362,10 +366,10 @@
         });
 
         if (substation.lat && substation.lng) {
-            new google.maps.Marker({
+            var tapMarker = new google.maps.Marker({
                 position: center,
                 map: map,
-                title: substation.name || 'Substation',
+                title: (substation.transformer_id || 'TX-01') + ' - 11 kV / 0.4 kV transformer',
                 icon: {
                     path: google.maps.SymbolPath.CIRCLE,
                     scale: 9,
@@ -375,11 +379,33 @@
                     strokeWeight: 2
                 }
             });
+            var tapInfoWindow = new google.maps.InfoWindow({
+                content: '<strong>' + (substation.transformer_id || 'TX-01') + '</strong><br>' +
+                    (substation.name || 'Source point') + ' feeder tap<br>' +
+                    'Step-down transformer: 11 kV / 0.4 kV'
+            });
+            tapMarker.addListener('click', function () {
+                tapInfoWindow.open(map, tapMarker);
+            });
         }
 
         var bounds = new google.maps.LatLngBounds();
         if (substation.lat && substation.lng) { bounds.extend(center); }
         var focusBounds = new google.maps.LatLngBounds();
+
+        function pointAtLineDistance(path, distanceKm, lineLengthKm) {
+            if (path.length < 2 || !lineLengthKm) { return null; }
+            var ratio = Math.max(0, Math.min(distanceKm / lineLengthKm, 1));
+            var target = ratio * (path.length - 1);
+            var segment = Math.min(Math.floor(target), path.length - 2);
+            var progress = target - segment;
+            var start = path[segment];
+            var end = path[segment + 1];
+            return {
+                lat: start.lat + (end.lat - start.lat) * progress,
+                lng: start.lng + (end.lng - start.lng) * progress
+            };
+        }
 
         feeders.forEach(function (feeder) {
             if (!feeder.path || !feeder.path.length) { return; }
@@ -396,7 +422,10 @@
 
             var infoWindow = new google.maps.InfoWindow({
                 content: '<strong>' + feeder.name + '</strong><br>' +
+                    (feeder.distribution_voltage || '400 V') + ' radial distributor from ' +
+                    (feeder.source_voltage || '11 kV') + ' tap<br>' +
                     'Endpoint: ' + (feeder.endpoint_name || 'End of line') + '<br>' +
+                    'Transformer-to-endpoint span: ' + (feeder.length_km !== undefined ? feeder.length_km.toFixed(1) + ' km' : '—') + '<br>' +
                     'Status: ' + feeder.status + '<br>' +
                     (feeder.load_pct !== undefined ? 'Load: ' + feeder.load_pct + '%' : '')
             });
@@ -410,7 +439,7 @@
                 position: endpoint,
                 map: map,
                 title: feeder.endpoint_name || (feeder.name + ' endpoint'),
-                label: { text: feeder.id, color: '#ffffff', fontSize: '9px', fontWeight: '700' },
+                label: { text: feeder.endpoint_name || 'End', color: '#ffffff', fontSize: '9px', fontWeight: '700' },
                 icon: {
                     path: google.maps.SymbolPath.CIRCLE,
                     scale: isSelected ? 11 : 9,
@@ -427,9 +456,12 @@
             });
 
             (feeder.faults || []).forEach(function (fault) {
-                if (fault.lat === undefined || fault.lng === undefined) { return; }
+                var position = fault.lat !== undefined && fault.lng !== undefined
+                    ? { lat: fault.lat, lng: fault.lng }
+                    : pointAtLineDistance(path, fault.distance_km, feeder.length_km);
+                if (!position) { return; }
                 new google.maps.Marker({
-                    position: { lat: fault.lat, lng: fault.lng },
+                    position: position,
                     map: map,
                     title: 'Fault — ' + (fault.label || feeder.name),
                     icon: {

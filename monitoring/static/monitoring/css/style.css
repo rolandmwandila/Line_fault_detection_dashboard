@@ -107,6 +107,11 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
     --line: #466157;
     --bg: #0b110e;
     --card: #18251f;
+    --bs-body-color: #eef3f0;
+    --bs-body-color-rgb: 238, 243, 240;
+    --bs-secondary-color: #9db3aa;
+    --bs-secondary-color-rgb: 157, 179, 170;
+    --bs-emphasis-color: #eef3f0;
 }
 :root[data-theme="dark"] .card,
 :root[data-theme="dark"] .filter-card,
@@ -558,7 +563,7 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 /* --- Charts + fault panel row ---------------------------------------------- */
 .dash-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr);
     gap: 16px;
     margin-bottom: 16px;
 }
@@ -591,7 +596,7 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 :root[data-theme="dark"] .summary-card, :root[data-theme="dark"] .topology-card { background: var(--card); }
 
 /* --- Responsive dashboard -------------------------------------------------- */
-@media (max-width: 1300px) { .dash-row { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .dash-row { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
     .hero-banner { padding: 10px 14px; }
     .hero-banner-title { font-size: 1rem; }
@@ -693,17 +698,18 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .distribution-legend .swatch.neutral { border-top: 1px dashed #78877f; height: 0; background: none; }
 
 /* --- Live voltage & current chart -------------------------------------------- */
-.live-electrical-wrap { height: 270px; }
+.live-electrical-wrap { height: 240px; }
 
 /* --- Three-box operational row: phase summary / fault types / load trend ---- */
-.tri-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-.phase-summary-grid { display: grid; gap: 10px; margin-top: 12px; }
+.tri-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.tri-row .card-body { padding: 14px; }
+.phase-summary-grid { display: grid; gap: 8px; margin-top: 10px; }
 .phase-summary-row {
     display: grid;
     grid-template-columns: auto 1fr 1fr 1fr;
     align-items: center;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 8px 10px;
     border-radius: 9px;
     background: #f6f8f7;
 }
@@ -723,11 +729,11 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .phase-summary-metric { text-align: center; }
 .phase-summary-metric strong { display: block; font-size: 13px; font-weight: 800; color: var(--ink); }
 .phase-summary-metric span { display: block; font-size: 9px; color: var(--muted); font-weight: 700; letter-spacing: .3px; text-transform: uppercase; margin-top: 1px; }
-.fault-type-wrap { position: relative; height: 130px; margin-top: 10px; }
+.fault-type-wrap { position: relative; height: 115px; margin-top: 8px; }
 .fault-type-list { display: grid; gap: 8px; margin-top: 12px; }
-.load-trend-wrap { height: 160px; margin-top: 10px; }
+.load-trend-wrap { height: 140px; margin-top: 8px; }
 
-@media (max-width: 1300px) { .tri-row { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .tri-row { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
     .dist-node { width: 54px; }
     .dist-node-icon { width: 32px; height: 32px; font-size: 13px; }
@@ -848,13 +854,14 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .topology-key { display: flex; flex-wrap: wrap; gap: 8px 15px; margin-top: 9px; padding-top: 10px; border-top: 1px solid #e6eeea; color: var(--muted); font-size: 9px; font-weight: 700; }.topology-key span { display: inline-flex; align-items: center; gap: 5px; }.topology-key i { display: inline-block; }.key-line { width: 15px; height: 3px; border-radius: 2px; }.key-line.energized { background: var(--success); }.key-line.faulted { background: repeating-linear-gradient(90deg, var(--danger) 0 4px, transparent 4px 6px); }.key-dot { width: 8px; height: 8px; border: 2px solid #d5eee0; border-radius: 50%; background: var(--success); }.key-sensor { width: 9px; height: 9px; border: 1px solid var(--success); border-radius: 2px; background: #effaf3; }.key-tick { width: 14px; height: 4px; border-left: 1px solid #7f9289; border-right: 1px solid #7f9289; background: var(--success); }
 @media (max-width: 700px) { .radial-topology { padding: 12px; }.topology-canvas { grid-template-columns: 88px 42px minmax(430px, 1fr); }.source-equipment strong { font-size: 9px; }.radial-branch { grid-template-columns: 14px 50px minmax(235px, 1fr) 68px 34px; }.branch-detail { gap: 7px; } }
 
-/* Geographic operating view: sized as a primary operational panel. */
-.net-main-grid { grid-template-columns: minmax(0, 1.65fr) minmax(390px, 1fr); align-items: stretch; }
+/* Keep the network detail and geographic view on the same operating row:
+   2.5/4 for the network card and 1.5/4 for the map. */
+.net-main-grid { grid-template-columns: minmax(0, 2.5fr) minmax(320px, 1.5fr); align-items: stretch; }
 .net-side-col { grid-template-rows: minmax(0, 1fr) auto; align-content: start; }
 .net-map-card .card-body { padding: 16px; }.net-map-stage { position: relative; min-height: 420px; }.net-map-wrap { height: 420px; border: 1px solid #cddbd4; border-radius: 11px; background: #e6eeea; box-shadow: inset 0 0 0 1px rgba(255,255,255,.72); }.net-map-wrap .net-map-fallback { background: radial-gradient(circle at 50% 40%, #f8fbf9, #e6eeea); }
 .map-status-panel { position: absolute; z-index: 2; left: 12px; top: 12px; display: grid; gap: 3px; min-width: 154px; padding: 9px 10px; border: 1px solid rgba(207,222,214,.95); border-radius: 8px; background: rgba(255,255,255,.94); box-shadow: 0 5px 14px rgba(24,55,43,.12); pointer-events: none; }.map-panel-label { color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }.map-status-panel strong { color: var(--ink); font-size: 10px; font-weight: 800; }.map-panel-state { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--success); font-size: 9px; font-weight: 800; }.map-panel-state i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }.map-panel-state.status-fault { color: var(--danger); }.map-panel-state.status-offline { color: var(--muted); }.map-north { position: absolute; z-index: 2; right: 12px; top: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border: 1px solid rgba(207,222,214,.95); border-radius: 6px; background: rgba(255,255,255,.9); color: var(--green-800); font-size: 9px; font-weight: 800; pointer-events: none; }
 .net-map-legend { justify-content: space-between; gap: 7px 10px; margin: 10px 2px 0; font-size: 10px; }.net-feeder-list-card .card-body { padding: 16px; }.net-feeder-list { max-height: 210px; }.net-feeder-item { min-height: 58px; padding: 9px 10px; }.net-events-card .card-body { padding: 16px; }
-@media (max-width: 1300px) { .net-main-grid { grid-template-columns: 1fr; }.net-side-col { grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr); grid-template-rows: auto; }.net-map-stage, .net-map-wrap { min-height: 360px; height: 360px; } }
+@media (max-width: 1100px) { .net-main-grid { grid-template-columns: 1fr; }.net-side-col { grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr); grid-template-rows: auto; }.net-map-stage, .net-map-wrap { min-height: 360px; height: 360px; } }
 @media (max-width: 760px) { .net-side-col { grid-template-columns: 1fr; }.net-map-stage, .net-map-wrap { min-height: 310px; height: 310px; }.net-map-legend { justify-content: flex-start; }.map-status-panel { left: 9px; top: 9px; }.map-north { right: 9px; top: 9px; } }
 
 /* ESP32 serial-heartbeat state in the shared footer. */
@@ -863,6 +870,49 @@ body.sidebar-collapsed { --sidebar-w: 72px; }.sidebar-collapsed .brand-copy, .si
 .sidebar-status .status-offline { background: var(--danger); }
 .sidebar-status .status-dot.status-online { background: #37d67a; }
 .sidebar-status .status-value.unhealthy { color: #ff7568; }
+
+/* Compact industrial one-line diagram, shared by dashboard and network detail. */
+.industrial-schematic { margin-top: 10px; padding: 12px; border: 1px solid #d6e4dd; border-radius: 10px; background: linear-gradient(135deg, #f7fbf8, #fff); overflow: hidden; }.industrial-schematic-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }.industrial-kicker { display: block; color: var(--green-800); font-size: 8px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }.industrial-schematic h6 { margin: 2px 0 0; color: var(--ink); font-size: 12px; font-weight: 800; }.industrial-telemetry { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; font-weight: 800; white-space: nowrap; }.industrial-telemetry i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }.industrial-telemetry.is-online { color: var(--success); }
+.one-line-circuit { display: flex; align-items: center; min-width: 610px; padding: 5px 2px 8px; }.one-line-circuit > div { display: grid; flex: 0 0 64px; min-height: 58px; place-content: center; justify-items: center; text-align: center; }.one-line-circuit i { color: var(--green-800); font-size: 17px; }.one-line-circuit strong, .one-line-circuit span { display: block; line-height: 1.15; }.one-line-circuit strong { margin-top: 3px; color: var(--ink); font-size: 8px; font-weight: 800; }.one-line-circuit div > span { color: var(--muted); font-size: 7px; font-weight: 800; }.one-line-source, .one-line-breaker, .one-line-monitor, .one-line-load { border: 1px solid #d8e5df; border-radius: 7px; background: #fff; }.one-line-transformer { position: relative; }.one-line-transformer i { margin: -4px; font-size: 23px; }.one-line-transformer i:first-child { transform: translateX(6px); }.one-line-transformer i:nth-child(2) { transform: translateX(-6px); }.one-line-transformer span { margin-top: -2px; }.one-line-monitor { border-style: dashed !important; }.one-line-monitor.is-online { border-style: solid !important; border-color: #8acda4; }.one-line-monitor.is-online i { color: var(--success); }.one-line-wire { position: relative; flex: 1 1 20px; min-width: 18px; height: 2px; background: var(--green-800); }.one-line-wire::after { position: absolute; right: -1px; top: -3px; border: 4px solid transparent; border-left-color: var(--green-800); content: ''; }.status-fault .feeder-wire { background: repeating-linear-gradient(90deg, var(--danger) 0 5px, transparent 5px 8px); }.status-fault .feeder-wire::after { border-left-color: var(--danger); }.status-offline .one-line-wire { background: repeating-linear-gradient(90deg, #9ba9a3 0 4px, transparent 4px 7px); }.status-offline .one-line-wire::after { border-left-color: #9ba9a3; }
+.one-line-distance { min-width: 610px; padding: 3px 0 0; }.one-line-main-line { display: flex; align-items: center; padding: 25px 18px 0; }.one-line-segment { position: relative; flex: 1; height: 4px; background: var(--success); }.one-line-segment.status-fault { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 9px); }.one-line-segment.status-offline { background: repeating-linear-gradient(90deg, #9ba9a3 0 5px, transparent 5px 8px); }.one-line-main-line .distance-tick { position: relative; flex: 0 0 0; height: 13px; border: 0; border-left: 1px solid #789087; border-radius: 0; background: transparent; }.one-line-main-line .distance-tick b { position: absolute; top: 13px; left: 3px; color: var(--muted); font-size: 8px; font-weight: 800; white-space: nowrap; }.fault-marker { position: absolute; z-index: 2; left: 50%; top: -25px; display: grid; justify-items: center; transform: translateX(-50%); color: var(--danger); }.fault-marker i { display: grid; width: 20px; height: 20px; place-items: center; border: 2px solid #f8c7c0; border-radius: 50%; background: #fff3f0; font-size: 12px; animation: fault-flash 1.2s infinite; }.fault-marker b, .fault-marker small { font-size: 7px; font-weight: 800; white-space: nowrap; }.fault-marker small { color: var(--danger); }@keyframes fault-flash { 50% { box-shadow: 0 0 0 5px rgba(232,80,63,0); transform: scale(.88); } }.one-line-distance-label { display: flex; justify-content: space-between; gap: 12px; margin-top: 21px; color: var(--muted); font-size: 8px; font-weight: 700; }.one-line-distance-label span:last-child { color: var(--green-800); }.status-fault .one-line-distance-label span:last-child { color: var(--danger); }.status-offline .one-line-distance-label span:last-child { color: var(--muted); }
+.one-line-key { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #e2ebe6; color: var(--muted); font-size: 8px; font-weight: 700; }.one-line-key span { display: inline-flex; align-items: center; gap: 4px; }.key-line { width: 14px; height: 3px; border-radius: 99px; }.key-healthy { background: var(--success); }.key-fault { background: repeating-linear-gradient(90deg, var(--danger) 0 4px, transparent 4px 6px); }.key-uncertain { background: repeating-linear-gradient(90deg, #9ba9a3 0 4px, transparent 4px 6px); }.key-bolt { color: var(--danger); font-size: 11px; }
+:root[data-theme="dark"] .industrial-schematic { border-color: var(--line); background: #132018; }:root[data-theme="dark"] .one-line-source, :root[data-theme="dark"] .one-line-breaker, :root[data-theme="dark"] .one-line-monitor, :root[data-theme="dark"] .one-line-load { border-color: var(--line); background: var(--card); }
+
+/* Fixed light surfaces inside cards must follow the active theme as well. */
+:root[data-theme="dark"] .topbar-pill,
+:root[data-theme="dark"] .history-field input,
+:root[data-theme="dark"] .history-field select,
+:root[data-theme="dark"] .history-reset,
+:root[data-theme="dark"] .btn-outline-custom,
+:root[data-theme="dark"] .net-feeder-meta div,
+:root[data-theme="dark"] .net-list-search,
+:root[data-theme="dark"] .branch-content,
+:root[data-theme="dark"] .radial-topology,
+:root[data-theme="dark"] .map-status-panel,
+:root[data-theme="dark"] .map-north {
+    background: var(--card);
+    border-color: var(--line);
+    color: var(--ink);
+}
+
+:root[data-theme="dark"] .history-reset:hover,
+:root[data-theme="dark"] .btn-outline-custom:hover,
+:root[data-theme="dark"] .net-feeder-item:hover,
+:root[data-theme="dark"] .net-feeder-item.is-active {
+    background: #22352b;
+    color: var(--ink);
+}
+
+:root[data-theme="dark"] .phase-summary-row {
+    background: #22352b;
+}
+
+:root[data-theme="dark"] .phase-summary-metric strong,
+:root[data-theme="dark"] .section-heading .card-title,
+:root[data-theme="dark"] .fault-severity-row {
+    color: var(--ink);
+}
+@media (max-width: 760px) { .industrial-schematic { overflow-x: auto; }.industrial-schematic-heading, .one-line-key { min-width: 610px; } }
 
 @media (max-width: 700px) {
     .net-feeder-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -17,6 +17,9 @@ class DeviceSerializer(serializers.ModelSerializer):
 class SensorReadingSerializer(serializers.ModelSerializer):
     device_identifier = serializers.CharField(write_only=True, default='esp32-01')
     device_name = serializers.CharField(source='device.name', read_only=True, default=None)
+    # ESP32 devices do not need RTC/NTP configuration merely to report a
+    # measurement. The server records receipt time when no timestamp arrives.
+    timestamp = serializers.DateTimeField(required=False)
 
     class Meta:
         model = SensorReading
@@ -54,6 +57,7 @@ class SensorReadingSerializer(serializers.ModelSerializer):
         # Integrate active power over the elapsed time since this device's
         # previous reading to get an incremental energy figure (kWh).
         timestamp = validated_data.get('timestamp') or timezone.now()
+        validated_data['timestamp'] = timestamp
         previous = SensorReading.objects.filter(device=device).order_by('-timestamp').first()
         energy_kwh = 0.0
         if previous:

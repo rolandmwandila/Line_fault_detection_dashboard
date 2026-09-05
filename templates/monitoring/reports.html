@@ -116,13 +116,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('report-trend-chart');
     if (!canvas) return;
     const points = JSON.parse(document.getElementById('report-trend-data').textContent);
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    if (isDark) {
+        Chart.defaults.color = '#b9cfc5';
+        Chart.defaults.borderColor = '#284438';
+    }
     new Chart(canvas, {
         type: 'line',
         data: {
             labels: points.map(p => p.period),
-            datasets: [{ label: 'Fault count', data: points.map(p => p.count), borderColor: '#0d3b2c', backgroundColor: 'rgba(13, 59, 44, .10)', fill: true, tension: .35, pointBackgroundColor: '#f5b400', pointRadius: 3 }],
+            datasets: [{ label: 'Fault count', data: points.map(p => p.count), borderColor: isDark ? '#f5b400' : '#0d3b2c', backgroundColor: isDark ? 'rgba(245, 180, 0, .12)' : 'rgba(13, 59, 44, .10)', fill: true, tension: .35, pointBackgroundColor: '#f5b400', pointRadius: 3 }],
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#edf1ef' } }, x: { grid: { display: false } } } },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#284438' : '#edf1ef' } }, x: { grid: { display: false } } } },
     });
 });
 </script>

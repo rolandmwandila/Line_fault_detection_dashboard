@@ -1,0 +1,42 @@
+<section class="industrial-schematic status-{{ industrial.status|default:'offline' }}" aria-label="Industrial distributor one-line diagram">
+    <div class="industrial-schematic-heading">
+        <div>
+            <span class="industrial-kicker">Industrial distributor · one-line diagram</span>
+            <h6>{{ industrial.name|default:'Industrial distributor' }}</h6>
+        </div>
+        <span class="industrial-telemetry{% if industrial_sensor_online %} is-online{% endif %}"><i></i><span data-industrial-sensor-label>{% if industrial_sensor_online %}ESP32 telemetry online{% else %}Telemetry uncertain{% endif %}</span></span>
+    </div>
+
+    <div class="one-line-circuit">
+        <div class="one-line-source"><i class="bi bi-lightning-charge-fill"></i><span>11 kV</span><strong>Substation</strong></div>
+        <span class="one-line-wire"></span>
+        <div class="one-line-transformer"><i class="bi bi-circle"></i><i class="bi bi-circle"></i><span>TX-01</span><strong>11 / 0.4 kV</strong></div>
+        <span class="one-line-wire"></span>
+        <div class="one-line-breaker"><i class="bi bi-toggle-on"></i><span>CB-01</span><strong>400 V breaker</strong></div>
+        <span class="one-line-wire"></span>
+        <div class="one-line-monitor{% if industrial_sensor_online %} is-online{% endif %}" data-industrial-sensor><i class="bi bi-cpu"></i><span>ESP32</span><strong>400 V sensing unit</strong></div>
+        <span class="one-line-wire feeder-wire"></span>
+        <div class="one-line-load"><i class="bi bi-buildings-fill"></i><span>Endpoint</span><strong>Industrial estate</strong></div>
+    </div>
+
+    <div class="one-line-distance" aria-label="Feeder distance and line condition">
+        <div class="one-line-main-line">
+            {% for section in industrial.sections %}
+                <span class="one-line-segment status-{{ section.status|default:'offline' }}">
+                    {% if section.status == 'fault' %}
+                        <span class="fault-marker" title="Fault at {{ section.fault_distance_km|floatformat:1 }} km"><i class="bi bi-lightning-charge-fill"></i><b>Fault</b><small>{{ section.fault_distance_km|floatformat:1 }} km</small></span>
+                    {% endif %}
+                </span>
+                <span class="distance-tick"><b>{{ section.end_km|floatformat:0 }} km</b></span>
+            {% endfor %}
+        </div>
+        <div class="one-line-distance-label"><span>F1 400 V line · {{ industrial.length_km|floatformat:1|default:'--' }} km: transformer to endpoint</span><span>{% if industrial.status == 'fault' %}Fault distance is measured from TX-01{% elif industrial.status == 'offline' %}No power flow — line condition uncertain{% else %}Power flowing normally{% endif %}</span></div>
+    </div>
+
+    <div class="one-line-key" aria-label="Line condition key">
+        <span><i class="key-line key-healthy"></i> Healthy / energized</span>
+        <span><i class="key-line key-fault"></i> Fault / isolated</span>
+        <span><i class="key-line key-uncertain"></i> Uncertain / no power flow</span>
+        <span><i class="bi bi-lightning-charge-fill key-bolt"></i> Fault location</span>
+    </div>
+</section>

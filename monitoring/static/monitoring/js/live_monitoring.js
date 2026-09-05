@@ -71,6 +71,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const gaugeRegistry = {};
 
+    function isCurrentGauge(gauge) {
+        return gauge.unit.indexOf('current-') === 0;
+    }
+
+    function toDisplayedGaugeValue(gauge, value) {
+        return isCurrentGauge(gauge) ? value * 1000 : value;
+    }
+
     function buildGauge(container) {
         const min = parseFloat(container.dataset.gaugeMin);
         const max = parseFloat(container.dataset.gaugeMax);
@@ -108,7 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const gauge = { fgPath, arcLength, min, max, readingLabel, unit: container.dataset.gauge };
         gaugeRegistry[container.dataset.gauge] = gauge;
-        setGaugeValue(gauge, initial);
+        setGaugeValue(gauge, toDisplayedGaugeValue(gauge, initial));
     }
 
     function gaugeColor(fraction) {
@@ -124,7 +132,9 @@ document.addEventListener('DOMContentLoaded', () => {
         gauge.fgPath.setAttribute('stroke-dasharray', `${dash} ${gauge.arcLength}`);
         gauge.fgPath.setAttribute('stroke', gaugeColor(fraction));
         // Frequency is shown with 2 decimals; everything else with 1.
-        gauge.readingLabel.textContent = gauge.unit === 'frequency' ? value.toFixed(2) : value.toFixed(1);
+        gauge.readingLabel.textContent = gauge.unit === 'frequency'
+            ? value.toFixed(2)
+            : `${value.toFixed(1)}${isCurrentGauge(gauge) ? ' mA' : ''}`;
     }
 
     document.querySelectorAll('[data-gauge]').forEach(buildGauge);
@@ -171,9 +181,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gaugeRegistry['voltage-r']) setGaugeValue(gaugeRegistry['voltage-r'], reading.phase_r_voltage);
         if (gaugeRegistry['voltage-y']) setGaugeValue(gaugeRegistry['voltage-y'], reading.phase_y_voltage);
         if (gaugeRegistry['voltage-b']) setGaugeValue(gaugeRegistry['voltage-b'], reading.phase_b_voltage);
-        if (gaugeRegistry['current-r']) setGaugeValue(gaugeRegistry['current-r'], reading.phase_r_current);
-        if (gaugeRegistry['current-y']) setGaugeValue(gaugeRegistry['current-y'], reading.phase_y_current);
-        if (gaugeRegistry['current-b']) setGaugeValue(gaugeRegistry['current-b'], reading.phase_b_current);
+        if (gaugeRegistry['current-r']) setGaugeValue(gaugeRegistry['current-r'], toDisplayedGaugeValue(gaugeRegistry['current-r'], reading.phase_r_current));
+        if (gaugeRegistry['current-y']) setGaugeValue(gaugeRegistry['current-y'], toDisplayedGaugeValue(gaugeRegistry['current-y'], reading.phase_y_current));
+        if (gaugeRegistry['current-b']) setGaugeValue(gaugeRegistry['current-b'], toDisplayedGaugeValue(gaugeRegistry['current-b'], reading.phase_b_current));
         if (gaugeRegistry.frequency) setGaugeValue(gaugeRegistry.frequency, reading.frequency);
         if (gaugeRegistry['total-load']) setGaugeValue(gaugeRegistry['total-load'], reading.system_load);
         if (gaugeRegistry['avg-load']) setGaugeValue(gaugeRegistry['avg-load'], averageLoad());
