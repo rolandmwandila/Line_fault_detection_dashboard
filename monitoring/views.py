@@ -49,11 +49,21 @@ class DashboardAPIView(APIView):
         for fault in selectors.current_fault_readings():
             key = fault.severity or 'minor'
             severity_breakdown[key] += 1
+        fault_type_breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
+        for fault in selectors.current_fault_readings():
+            fault_type = (fault.fault_type or '').strip().lower()
+            if 'ground' in fault_type or 'lg' in fault_type:
+                fault_type_breakdown['lg'] += 1
+            elif 'line' in fault_type and 'ground' in fault_type:
+                fault_type_breakdown['lllg'] += 1
+            elif 'line' in fault_type:
+                fault_type_breakdown['ll'] += 1
         data = {
             'system_health': summary['system_health'],
             'latest': SensorReadingSerializer(latest).data if latest else None,
             'total_faults': SensorReading.objects.filter(fault_status=True).count(),
             'severity_breakdown': severity_breakdown,
+            'fault_type_breakdown': fault_type_breakdown,
             'active_faults': summary['active_faults'],
             'faults_today': summary['faults_today'],
             'online_devices': summary['online_devices'],
@@ -92,6 +102,15 @@ def dashboard(request):
     for fault in selectors.current_fault_readings():
         key = fault.severity or 'minor'
         severity_breakdown[key] += 1
+    fault_type_breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
+    for fault in selectors.current_fault_readings():
+        fault_type = (fault.fault_type or '').strip().lower()
+        if 'ground' in fault_type or 'lg' in fault_type:
+            fault_type_breakdown['lg'] += 1
+        elif 'line' in fault_type and 'ground' in fault_type:
+            fault_type_breakdown['lllg'] += 1
+        elif 'line' in fault_type:
+            fault_type_breakdown['ll'] += 1
     latest = summary['latest_reading']
     industrial_status = 'fault' if latest and latest.fault_status else ('ok' if latest else 'offline')
     industrial_distributor = {
@@ -117,6 +136,7 @@ def dashboard(request):
         **summary,
         'events': events,
         'severity_breakdown': severity_breakdown,
+        'fault_type_breakdown': fault_type_breakdown,
         'industrial_distributor': industrial_distributor,
         'industrial_sensor_online': selectors.device_inventory()['online'],
     })

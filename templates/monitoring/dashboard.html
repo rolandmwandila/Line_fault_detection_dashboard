@@ -315,8 +315,12 @@
 {{ voltage_trend|json_script:"voltage-trend-data" }}
 {{ current_trend|json_script:"current-trend-data" }}
 {{ energy_trend|json_script:"energy-trend-data" }}
+{{ severity_breakdown|json_script:"severity-breakdown-data" }}
+{{ fault_type_breakdown|json_script:"fault-type-breakdown-data" }}
 <script>
     window.FaultWatch = window.FaultWatch || {};
+    var severityData = JSON.parse(document.getElementById('severity-breakdown-data').textContent || '{}');
+    var faultTypeData = JSON.parse(document.getElementById('fault-type-breakdown-data').textContent || '{}');
     window.FaultWatch.dashboardBootstrap = {
         loadTrend: JSON.parse(document.getElementById('load-trend-data').textContent),
         frequencyTrend: JSON.parse(document.getElementById('frequency-trend-data').textContent),
@@ -324,14 +328,14 @@
         currentTrend: JSON.parse(document.getElementById('current-trend-data').textContent),
         energyTrend: JSON.parse(document.getElementById('energy-trend-data').textContent),
         severityBreakdown: {
-            critical: {{ severity_breakdown.critical }},
-            major: {{ severity_breakdown.major }},
-            minor: {{ severity_breakdown.minor }}
+            critical: Number(severityData.critical || 0),
+            major: Number(severityData.major || 0),
+            minor: Number(severityData.minor || 0)
         },
         faultTypeBreakdown: {
-            lg: {{ fault_type_breakdown.lg|default:0 }},
-            ll: {{ fault_type_breakdown.ll|default:0 }},
-            lllg: {{ fault_type_breakdown.lllg|default:0 }}
+            lg: Number(faultTypeData.lg || 0),
+            ll: Number(faultTypeData.ll || 0),
+            lllg: Number(faultTypeData.lllg || 0)
         }
     };
 

@@ -83,6 +83,15 @@ class SensorReadingAPITest(APITestCase):
         self.assertEqual(data['latest']['phase_r_voltage'], 230.0)
         self.assertEqual(data['total_faults'], 0)
 
+    def test_dashboard_page_renders_valid_json_data_blocks(self):
+        url = reverse('monitoring:dashboard')
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertContains(response, 'id="severity-breakdown-data"')
+        self.assertContains(response, 'id="fault-type-breakdown-data"')
+        self.assertContains(response, '"critical"')
+
     def test_live_monitoring_page_loads(self):
         url = reverse('monitoring:live_monitoring')
         response = self.client.get(url)
