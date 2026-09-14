@@ -276,19 +276,13 @@
                 </div>
                 <a href="{% url 'monitoring:fault_history' %}" class="btn btn-sm btn-outline-custom">View all</a>
             </div>
-            <ul class="event-feed mt-3">
-                {% for event in selected_feeder.events %}
-                    <li class="event-item level-{{ event.level }}">
+            <ul class="event-feed mt-3">{% for event in selected_feeder.events %}<li class="event-item level-{{ event.level }}">
                         <span class="event-dot"></span>
                         <div>
                             <p>{{ event.message }}</p>
                             <time>{{ event.timestamp|date:'H:i:s' }}</time>
                         </div>
-                    </li>
-                {% empty %}
-                    <li class="event-empty">No recent events on this radial distributor.</li>
-                {% endfor %}
-            </ul>
+                    </li>{% empty %}<li class="event-empty">No recent events on this radial distributor.</li>{% endfor %}</ul>
         </div>
 </div>
 {% endblock %}

@@ -1,42 +1,135 @@
-<section class="industrial-schematic status-{{ industrial.status|default:'offline' }}" aria-label="Industrial distributor one-line diagram">
-    <div class="industrial-schematic-heading">
-        <div>
-            <span class="industrial-kicker">Industrial distributor · one-line diagram</span>
-            <h6>{{ industrial.name|default:'Industrial distributor' }}</h6>
+{% with topology_status=industrial.status|default:'offline' %}
+<section class="electrical-topology electrical-topology--compact {% if topology_status == 'fault' %}is-fault{% elif topology_status == 'offline' %}is-offline{% else %}is-healthy{% endif %}" aria-label="Distribution network topology">
+    <div class="topology-toolbar">
+        <div class="topology-status-badge {% if topology_status == 'fault' %}status-fault{% elif topology_status == 'offline' %}status-offline{% else %}status-healthy{% endif %}">
+            {% if topology_status == 'fault' %}FAULT DETECTED{% elif topology_status == 'offline' %}OFFLINE{% else %}NO FAULT{% endif %}
         </div>
-        <span class="industrial-telemetry{% if industrial_sensor_online %} is-online{% endif %}"><i></i><span data-industrial-sensor-label>{% if industrial_sensor_online %}ESP32 telemetry online{% else %}Telemetry uncertain{% endif %}</span></span>
+        {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
+            <div class="topology-fault-summary">
+                <span>Fault Type: {{ industrial.fault_type|default:'Fault' }}</span>
+                <span>Estimated Distance: {{ industrial.fault_distance_km|floatformat:2 }} km</span>
+            </div>
+        {% endif %}
     </div>
 
-    <div class="one-line-circuit">
-        <div class="one-line-source"><i class="bi bi-lightning-charge-fill"></i><span>11 kV</span><strong>Substation</strong></div>
-        <span class="one-line-wire"></span>
-        <div class="one-line-transformer"><i class="bi bi-circle"></i><i class="bi bi-circle"></i><span>TX-01</span><strong>11 / 0.4 kV</strong></div>
-        <span class="one-line-wire"></span>
-        <div class="one-line-breaker"><i class="bi bi-toggle-on"></i><span>CB-01</span><strong>400 V breaker</strong></div>
-        <span class="one-line-wire"></span>
-        <div class="one-line-monitor{% if industrial_sensor_online %} is-online{% endif %}" data-industrial-sensor><i class="bi bi-cpu"></i><span>ESP32</span><strong>400 V sensing unit</strong></div>
-        <span class="one-line-wire feeder-wire"></span>
-        <div class="one-line-load"><i class="bi bi-buildings-fill"></i><span>Endpoint</span><strong>Industrial estate</strong></div>
-    </div>
-
-    <div class="one-line-distance" aria-label="Feeder distance and line condition">
-        <div class="one-line-main-line">
-            {% for section in industrial.sections %}
-                <span class="one-line-segment status-{{ section.status|default:'offline' }}">
-                    {% if section.status == 'fault' %}
-                        <span class="fault-marker" title="Fault at {{ section.fault_distance_km|floatformat:1 }} km"><i class="bi bi-lightning-charge-fill"></i><b>Fault</b><small>{{ section.fault_distance_km|floatformat:1 }} km</small></span>
-                    {% endif %}
-                </span>
-                <span class="distance-tick"><b>{{ section.end_km|floatformat:0 }} km</b></span>
-            {% endfor %}
+    <div class="topology-kpi-strip" aria-label="Feeder summary metrics">
+        <div class="topology-kpi">
+            <span>Load</span>
+            <strong>{{ industrial.load_pct|floatformat:1|default:'--' }}%</strong>
         </div>
-        <div class="one-line-distance-label"><span>F1 400 V line · {{ industrial.length_km|floatformat:1|default:'--' }} km: transformer to endpoint</span><span>{% if industrial.status == 'fault' %}Fault distance is measured from TX-01{% elif industrial.status == 'offline' %}No power flow — line condition uncertain{% else %}Power flowing normally{% endif %}</span></div>
+        <div class="topology-kpi">
+            <span>Voltage</span>
+            <strong>{{ industrial.voltage|floatformat:1|default:'--' }} V</strong>
+        </div>
+        <div class="topology-kpi">
+            <span>Current</span>
+            <strong>{{ industrial.current|floatformat:1|default:'--' }} A</strong>
+        </div>
+        <div class="topology-kpi">
+            <span>Span</span>
+            <strong>{{ industrial.length_km|default:'0.8' }} km</strong>
+        </div>
     </div>
 
-    <div class="one-line-key" aria-label="Line condition key">
-        <span><i class="key-line key-healthy"></i> Healthy / energized</span>
-        <span><i class="key-line key-fault"></i> Fault / isolated</span>
-        <span><i class="key-line key-uncertain"></i> Uncertain / no power flow</span>
-        <span><i class="bi bi-lightning-charge-fill key-bolt"></i> Fault location</span>
+    {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
+        <div class="topology-callout" aria-live="polite">
+            <div class="callout-marker">!</div>
+            <div class="callout-body">
+                <span class="callout-title">Fault location</span>
+                <strong>{{ industrial.fault_distance_km|floatformat:2 }} km from supply</strong>
+                <small>{{ industrial.fault_type|default:'Fault' }} on monitored radial line</small>
+            </div>
+        </div>
+    {% endif %}
+
+    <svg class="topology-svg" viewBox="0 0 1100 220" role="img" aria-labelledby="topology-title topology-desc">
+        <title id="topology-title">Distribution network topology</title>
+        <desc id="topology-desc">Transformer, ESP32 sensor, four feeder monitoring points, distance markers and endpoint on a single radial distribution feeder.</desc>
+
+        <g font-family="Inter, Segoe UI, sans-serif">
+            <g>
+                <rect x="20" y="80" width="96" height="62" rx="12" fill="#EEF7F4" stroke="#0F172A" stroke-width="1.5"></rect>
+                <path d="M38 90 L38 145 M54 90 L54 145 M70 90 L70 145 M86 90 L86 145" stroke="#0F172A" stroke-width="1.5" opacity="0.9"></path>
+                <path d="M32 80 L96 80" stroke="#0F172A" stroke-width="1.5"></path>
+                <path d="M32 145 L96 145" stroke="#0F172A" stroke-width="1.5"></path>
+                <text x="68" y="66" text-anchor="middle" fill="#064E3B" font-size="12" font-weight="800">11 kV / 0.4 kV</text>
+                <text x="68" y="170" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700">Transformer</text>
+            </g>
+
+            <line x1="116" y1="111" x2="960" y2="111" stroke="{% if topology_status == 'fault' %}#DC2626{% elif topology_status == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke-width="5" stroke-linecap="round"></line>
+
+            <g>
+                <line x1="116" y1="111" x2="166" y2="111" stroke="#16A34A" stroke-width="3" stroke-linecap="round"></line>
+                <circle cx="180" cy="111" r="9" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"></circle>
+                <rect x="154" y="48" width="52" height="36" rx="6" fill="#ECFDF5" stroke="#16A34A" stroke-width="1.8"></rect>
+                <text x="180" y="64" text-anchor="middle" fill="#0F172A" font-size="11" font-weight="800">ESP32</text>
+                <text x="180" y="77" text-anchor="middle" fill="#065F46" font-size="10" font-weight="700">Sensor</text>
+            </g>
+
+            {% with node_statuses=industrial.sensor_statuses|default:'ok,ok,ok,ok' %}
+                {% with sensor1_status=node_statuses.0|default:'ok' sensor2_status=node_statuses.1|default:'ok' sensor3_status=node_statuses.2|default:'ok' sensor4_status=node_statuses.3|default:'ok' %}
+                    {% with node1_fill='#16A34A' node2_fill='#16A34A' node3_fill='#16A34A' node4_fill='#16A34A' %}
+                        {% if sensor1_status == 'fault' %}{% with node1_fill='#DC2626' %}{% endwith %}{% endif %}
+                        {% if sensor2_status == 'fault' %}{% with node2_fill='#DC2626' %}{% endwith %}{% endif %}
+                        {% if sensor3_status == 'fault' %}{% with node3_fill='#DC2626' %}{% endwith %}{% endif %}
+                        {% if sensor4_status == 'fault' %}{% with node4_fill='#DC2626' %}{% endwith %}{% endif %}
+                        {% if sensor1_status == 'offline' %}{% with node1_fill='#64748B' %}{% endwith %}{% endif %}
+                        {% if sensor2_status == 'offline' %}{% with node2_fill='#64748B' %}{% endwith %}{% endif %}
+                        {% if sensor3_status == 'offline' %}{% with node3_fill='#64748B' %}{% endwith %}{% endif %}
+                        {% if sensor4_status == 'offline' %}{% with node4_fill='#64748B' %}{% endwith %}{% endif %}
+                    {% endwith %}
+                {% endwith %}
+            {% endwith %}
+
+            <g>
+                <line x1="300" y1="111" x2="300" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
+                <circle cx="300" cy="111" r="8" fill="{% if industrial.sensor_statuses.0 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.0 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
+                <text x="300" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S1</text>
+                <text x="300" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.2 km</text>
+            </g>
+            <g>
+                <line x1="500" y1="111" x2="500" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
+                <circle cx="500" cy="111" r="8" fill="{% if industrial.sensor_statuses.1 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.1 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
+                <text x="500" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S2</text>
+                <text x="500" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.4 km</text>
+            </g>
+            <g>
+                <line x1="700" y1="111" x2="700" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
+                <circle cx="700" cy="111" r="8" fill="{% if industrial.sensor_statuses.2 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.2 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
+                <text x="700" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S3</text>
+                <text x="700" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.6 km</text>
+            </g>
+            <g>
+                <line x1="900" y1="111" x2="900" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
+                <circle cx="900" cy="111" r="8" fill="{% if industrial.sensor_statuses.3 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.3 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
+                <text x="900" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S4</text>
+                <text x="900" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.8 km</text>
+            </g>
+
+            {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
+                {% with fault_x=180|add:industrial.fault_position_pct|floatformat:0 %}
+                    <g>
+                        <circle cx="{{ fault_x }}" cy="111" r="14" fill="#FEE2E2" stroke="#DC2626" stroke-width="2"></circle>
+                        <path d="M{{ fault_x }} 97 L{{ fault_x }} 125 M{{ fault_x|add:'-8' }} 105 L{{ fault_x }} 97 L{{ fault_x|add:'8' }} 105 M{{ fault_x|add:'-8' }} 119 L{{ fault_x }} 125 L{{ fault_x|add:'8' }} 119" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" fill="none"></path>
+                        <text x="{{ fault_x }}" y="86" text-anchor="middle" fill="#DC2626" font-size="10" font-weight="800">FAULT</text>
+                    </g>
+                {% endwith %}
+            {% endif %}
+
+            <g>
+                <rect x="960" y="78" width="110" height="66" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.5"></rect>
+                <path d="M992 120 L1016 95 L1040 120 L1016 145 Z" fill="#E2E8F0" stroke="#0F172A" stroke-width="1.5"></path>
+                <text x="1016" y="168" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700">Endpoint</text>
+                <text x="1016" y="184" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">(Load)</text>
+            </g>
+        </g>
+    </svg>
+
+    <div class="topology-legend" aria-label="Topology legend">
+        <span><i class="legend-dot legend-ok"></i> Healthy</span>
+        <span><i class="legend-dot legend-fault"></i> Fault</span>
+        <span><i class="legend-dot legend-offline"></i> Offline</span>
+        <span><i class="legend-line"></i> Feeder path</span>
     </div>
 </section>
+{% endwith %}

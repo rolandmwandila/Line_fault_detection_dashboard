@@ -113,9 +113,29 @@ def dashboard(request):
             fault_type_breakdown['ll'] += 1
     latest = summary['latest_reading']
     industrial_status = 'fault' if latest and latest.fault_status else ('ok' if latest else 'offline')
+    fault_distance_km = None
+    if latest and latest.fault_status and latest.fault_distance is not None:
+        fault_distance_km = max(0, min(float(latest.fault_distance), 0.8))
+    fault_position_pct = None
+    if fault_distance_km is not None:
+        fault_position_pct = round((fault_distance_km / 0.8) * 100, 2)
+    sensor_positions = [0.2, 0.4, 0.6, 0.8]
+    sensor_statuses = []
+    for distance_km in sensor_positions:
+        if fault_distance_km is not None and distance_km <= fault_distance_km + 0.05:
+            sensor_statuses.append('fault')
+        elif industrial_status == 'offline':
+            sensor_statuses.append('offline')
+        else:
+            sensor_statuses.append('ok')
     industrial_distributor = {
         'name': 'Source 1 — Industrial Zone',
         'status': industrial_status,
+        'fault_type': getattr(latest, 'fault_type', '') or 'Fault',
+        'fault_distance_km': fault_distance_km,
+        'fault_position_pct': fault_position_pct,
+        'fault_position_x': 180 + (fault_position_pct / 100 * 720) if fault_position_pct is not None else None,
+        'sensor_statuses': sensor_statuses,
         'load_pct': latest.system_load if latest else None,
         'voltage': ((latest.phase_r_voltage + latest.phase_y_voltage + latest.phase_b_voltage) / 3) if latest else None,
         'current': ((latest.phase_r_current + latest.phase_y_current + latest.phase_b_current) / 3) if latest else None,
@@ -279,6 +299,10 @@ def distribution_network(request):
         SensorReading.objects.filter(device__identifier='esp32-01')
         .select_related('device').order_by('-timestamp').first()
     )
+    fault_distance = None
+    fault_distance_km = None
+    fault_position_pct = None
+    sensor_statuses = ['ok', 'ok', 'ok', 'ok']
     if esp32_reading:
         industrial = feeders[0]
         phase_voltages = (
@@ -303,6 +327,15 @@ def distribution_network(request):
         fault_distance = esp32_reading.fault_distance
         if fault_distance is not None:
             fault_distance = max(0, min(fault_distance, industrial_span_km))
+            fault_distance_km = fault_distance
+            fault_position_pct = round((fault_distance_km / industrial_span_km) * 100, 2)
+        for index, distance_km in enumerate([0.2, 0.4, 0.6, 0.8]):
+            if fault_distance_km is not None and distance_km <= fault_distance_km + 0.05:
+                sensor_statuses[index] = 'fault'
+            elif industrial_status == 'offline':
+                sensor_statuses[index] = 'offline'
+            else:
+                sensor_statuses[index] = 'ok'
         section_start = 0
         for section in industrial['sections']:
             section_end = section_start + section['distance_km']
@@ -318,6 +351,19 @@ def distribution_network(request):
             })
             section_start = section_end
 
+    industrial_topology = {
+        'name': 'Source 1 — Industrial Zone',
+        'status': feeders[0]['status'],
+        'fault_type': esp32_reading.fault_type if esp32_reading and esp32_reading.fault_status else 'Fault',
+        'fault_distance_km': fault_distance_km,
+        'fault_position_pct': fault_position_pct,
+        'fault_position_x': (180 + ((fault_position_pct or 0) / 100) * 720) if fault_position_pct is not None else None,
+        'sensor_statuses': sensor_statuses,
+        'length_km': industrial_span_km,
+        'voltage': feeders[0].get('voltage'),
+        'current': feeders[0].get('current'),
+    }
+
     for feeder in feeders:
         distance = 0
         for section in feeder['sections']:
@@ -332,6 +378,13 @@ def distribution_network(request):
 
     selected_id = request.GET.get("feeder")
     selected_feeder = next((f for f in feeders if f["id"] == selected_id), feeders[0])
+    if selected_feeder.get('id') == 'F1':
+        selected_feeder.setdefault('fault_type', esp32_reading.fault_type if esp32_reading and esp32_reading.fault_status else 'Fault')
+        selected_feeder.setdefault('fault_distance_km', fault_distance_km)
+        selected_feeder.setdefault('fault_position_pct', fault_position_pct)
+        selected_feeder['sensor_statuses'] = sensor_statuses
+    elif not selected_feeder.get('sensor_statuses'):
+        selected_feeder['sensor_statuses'] = ['ok', 'ok', 'ok', 'ok']
     industrial_faults = []
     if esp32_reading and esp32_reading.fault_status and esp32_reading.fault_distance is not None:
         distance_km = max(0, min(esp32_reading.fault_distance, industrial_span_km))

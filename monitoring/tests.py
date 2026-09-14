@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import Device, SensorReading
+from . import selectors
 
 
 class SensorReadingAPITest(APITestCase):
@@ -53,6 +54,20 @@ class SensorReadingAPITest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertIsNotNone(SensorReading.objects.get().timestamp)
 
+    def test_device_inventory_uses_latest_active_device_when_esp32_01_missing(self):
+        Device.objects.create(
+            identifier='esp32-99',
+            name='ESP32 Device',
+            location='Field Panel',
+            last_seen=timezone.now(),
+            is_active=True,
+        )
+
+        inventory = selectors.device_inventory()
+
+        self.assertTrue(inventory['online'])
+        self.assertEqual(inventory['controller'].identifier, 'esp32-99')
+
     def test_dashboard_api_returns_latest_reading(self):
         device = Device.objects.create(identifier='esp32-01', name='ESP32 Device')
         SensorReading.objects.create(
@@ -98,3 +113,25 @@ class SensorReadingAPITest(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertContains(response, 'Live Monitoring')
+
+    def test_distribution_topology_renders_single_line_diagram(self):
+        dashboard_url = reverse('monitoring:dashboard')
+        dashboard_response = self.client.get(dashboard_url)
+        self.assertEqual(dashboard_response.status_code, status.HTTP_200_OK)
+        self.assertContains(dashboard_response, '11 kV / 0.4 kV')
+        self.assertContains(dashboard_response, 'Transformer')
+        self.assertContains(dashboard_response, 'ESP32')
+        self.assertContains(dashboard_response, 'S1')
+        self.assertContains(dashboard_response, 'S2')
+        self.assertContains(dashboard_response, 'S3')
+        self.assertContains(dashboard_response, 'S4')
+        self.assertContains(dashboard_response, '0.2 km')
+        self.assertContains(dashboard_response, '0.4 km')
+        self.assertContains(dashboard_response, '0.6 km')
+        self.assertContains(dashboard_response, '0.8 km')
+
+        network_url = reverse('monitoring:distribution_network')
+        network_response = self.client.get(network_url)
+        self.assertEqual(network_response.status_code, status.HTTP_200_OK)
+        self.assertContains(network_response, 'Source 1')
+        self.assertContains(network_response, 'Endpoint')
