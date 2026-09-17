@@ -29,6 +29,10 @@
                 Live radial-distributor health and fault analytics from the feeder tap point.
             {% endif %}
         </p>
+        <p class="hero-fault-summary" data-system-fault {% if not active_fault_reading or not latest_reading.fault_status %}hidden{% endif %}>
+            Fault type: <strong>{{ active_fault_reading.fault_type|default:'Fault detected' }}</strong>
+            {% if active_fault_reading.fault_location %}&middot; {{ active_fault_reading.fault_location }}{% endif %}
+        </p>
         <div class="hero-banner-stats">
             <div class="hero-stat">
                 <span class="hero-stat-label">Distributors</span>
@@ -70,11 +74,11 @@
         </div>
         <div class="hero-side-card">
             <span class="hero-side-label">Current Load</span>
-            <span class="hero-side-value">{{ latest_reading.system_load|floatformat:1|default:'--' }}<small>%</small></span>
+            <span class="hero-side-value"><span data-kpi-text="current_load">{{ latest_reading.system_load|floatformat:1|default:'--' }}</span><small>%</small></span>
         </div>
         <div class="hero-side-card">
             <span class="hero-side-label">Active Power</span>
-            <span class="hero-side-value">{{ latest_reading.active_power|floatformat:1|default:'--' }}<small>W</small></span>
+            <span class="hero-side-value"><span data-kpi-text="active_power">{{ latest_reading.active_power|floatformat:1|default:'--' }}</span><small>W</small></span>
         </div>
     </div>
 </div>
@@ -265,7 +269,7 @@
             <div class="section-heading">
                 <div>
                     <h5 class="card-title mb-0">Fault Type Distribution</h5>
-                    <small class="text-muted">LG &middot; LL &middot; LLLG</small>
+                    <small class="text-muted">Recorded faults</small>
                 </div>
                 <i class="bi bi-pie-chart text-muted"></i>
             </div>
@@ -336,10 +340,22 @@
             lg: Number(faultTypeData.lg || 0),
             ll: Number(faultTypeData.ll || 0),
             lllg: Number(faultTypeData.lllg || 0)
-        }
+        },
+        activeFaultDetails: []
     };
 
     (function () {
+        var faultTypeChart = null;
+        window.FaultWatch.updateFaultTypeChart = function (breakdown) {
+            if (!faultTypeChart || !breakdown) return;
+            faultTypeChart.data.datasets[0].data = [
+                Number(breakdown.lg || 0),
+                Number(breakdown.ll || 0),
+                Number(breakdown.lllg || 0)
+            ];
+            faultTypeChart.update('none');
+        };
+
         // Normalizes trend entries that may arrive as raw numbers or
         // as {timestamp, value} / {t, v} objects from the backend.
         function toSeries(raw) {
@@ -446,7 +462,7 @@
             // --- Fault type distribution donut ---
             var ftEl = document.getElementById('fault-type-chart');
             if (ftEl) {
-                new Chart(ftEl, {
+                faultTypeChart = new Chart(ftEl, {
                     type: 'doughnut',
                     data: {
                         labels: ['LG', 'LL', 'LLLG'],

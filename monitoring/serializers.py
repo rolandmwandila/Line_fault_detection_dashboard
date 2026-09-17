@@ -49,6 +49,10 @@ class SensorReadingSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         device_identifier = validated_data.pop('device_identifier', 'esp32-01')
+        if not validated_data.get('fault_status', False):
+            validated_data['fault_type'] = ''
+            validated_data['fault_distance'] = None
+            validated_data['fault_location'] = ''
         device, _ = Device.objects.get_or_create(
             identifier=device_identifier,
             defaults={'name': 'ESP32 Device', 'location': 'Primary Feeder'}

@@ -13,7 +13,7 @@
         <a class="sidebar-link{% if request.resolver_match.url_name == 'fault_history' or request.resolver_match.url_name == 'fault_detail' %} active{% endif %}" href="{% url 'monitoring:fault_history' %}"><i class="bi bi-clock-history"></i><span>Fault History</span></a>
         <a class="sidebar-link{% if request.resolver_match.url_name == 'reports' %} active{% endif %}" href="{% url 'monitoring:reports' %}"><i class="bi bi-file-earmark-bar-graph"></i><span>Reports</span></a>
         <a class="sidebar-link{% if request.resolver_match.url_name == 'devices' %} active{% endif %}" href="{% url 'monitoring:devices' %}"><i class="bi bi-cpu"></i><span>Devices</span></a>
-        <a class="sidebar-link" href="#"><i class="bi bi-gear"></i><span>Settings</span></a>
+        <a class="sidebar-link{% if request.resolver_match.url_name == 'settings' %} active{% endif %}" href="{% url 'monitoring:settings' %}"><i class="bi bi-gear"></i><span>Settings</span></a>
     </nav>
     <div class="sidebar-status" data-esp32-sidebar><span class="status-dot status-online"></span><div class="brand-copy"><div class="status-title">ESP32 gateway</div><div class="status-value" data-esp32-status>Connected</div></div></div>
 </aside>

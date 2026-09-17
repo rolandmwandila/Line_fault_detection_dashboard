@@ -30,7 +30,7 @@ DEBUG = True
 
 # Local development addresses, plus optional comma-separated hosts for a
 # different LAN address or a deployed environment.
-ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '192.168.137.222']
+ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '192.168.1.51','192.168.137.124']
 ALLOWED_HOSTS += [host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if host.strip()]
 
 

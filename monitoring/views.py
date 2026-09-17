@@ -10,6 +10,7 @@ from .models import Device, Feeder, SensorReading
 from .serializers import SensorReadingSerializer
 from django.core.paginator import Paginator
 from django.http import HttpResponse
+import socket
 import csv
 from django.db.models.functions import TruncDay
 from django.utils import timezone
@@ -45,22 +46,16 @@ class DashboardAPIView(APIView):
         summary = selectors.dashboard_summary()
         events = selectors.recent_events(limit=8)
         latest = summary['latest_reading']
+        active_fault_readings = selectors.current_fault_readings()
         severity_breakdown = {'critical': 0, 'major': 0, 'minor': 0}
-        for fault in selectors.current_fault_readings():
+        for fault in active_fault_readings:
             key = fault.severity or 'minor'
             severity_breakdown[key] += 1
-        fault_type_breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
-        for fault in selectors.current_fault_readings():
-            fault_type = (fault.fault_type or '').strip().lower()
-            if 'ground' in fault_type or 'lg' in fault_type:
-                fault_type_breakdown['lg'] += 1
-            elif 'line' in fault_type and 'ground' in fault_type:
-                fault_type_breakdown['lllg'] += 1
-            elif 'line' in fault_type:
-                fault_type_breakdown['ll'] += 1
+        fault_type_breakdown = selectors.fault_type_breakdown()
         data = {
             'system_health': summary['system_health'],
             'latest': SensorReadingSerializer(latest).data if latest else None,
+            'active_fault_details': [SensorReadingSerializer(fault).data for fault in active_fault_readings],
             'total_faults': SensorReading.objects.filter(fault_status=True).count(),
             'severity_breakdown': severity_breakdown,
             'fault_type_breakdown': fault_type_breakdown,
@@ -102,16 +97,9 @@ def dashboard(request):
     for fault in selectors.current_fault_readings():
         key = fault.severity or 'minor'
         severity_breakdown[key] += 1
-    fault_type_breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
-    for fault in selectors.current_fault_readings():
-        fault_type = (fault.fault_type or '').strip().lower()
-        if 'ground' in fault_type or 'lg' in fault_type:
-            fault_type_breakdown['lg'] += 1
-        elif 'line' in fault_type and 'ground' in fault_type:
-            fault_type_breakdown['lllg'] += 1
-        elif 'line' in fault_type:
-            fault_type_breakdown['ll'] += 1
+    fault_type_breakdown = selectors.fault_type_breakdown()
     latest = summary['latest_reading']
+    active_fault_readings = selectors.current_fault_readings()
     industrial_status = 'fault' if latest and latest.fault_status else ('ok' if latest else 'offline')
     fault_distance_km = None
     if latest and latest.fault_status and latest.fault_distance is not None:
@@ -157,6 +145,7 @@ def dashboard(request):
         'events': events,
         'severity_breakdown': severity_breakdown,
         'fault_type_breakdown': fault_type_breakdown,
+        'active_fault_reading': active_fault_readings[0] if active_fault_readings else None,
         'industrial_distributor': industrial_distributor,
         'industrial_sensor_online': selectors.device_inventory()['online'],
     })
@@ -189,12 +178,73 @@ def live_monitoring(request):
         'selected_range': minutes,
         'history_json': history,
         'avg_load': avg_load,
+        'latest_reading_json': SensorReadingSerializer(latest_reading).data if latest_reading else None,
     })
 
 
 def devices(request):
     """Hardware inventory and live ESP32-S3 connection state."""
     return render(request, 'monitoring/devices.html', selectors.device_inventory())
+
+
+def _local_ipv4_addresses():
+    """Return useful LAN IPv4 addresses for the dashboard PC.
+
+    This is informational only; the ESP32 performs its own dashboard discovery.
+    """
+    addresses = set()
+    try:
+        hostname = socket.gethostname()
+        for item in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            ip = item[4][0]
+            if ip and not ip.startswith('127.'):
+                addresses.add(ip)
+    except OSError:
+        pass
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(('8.8.8.8', 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith('127.'):
+            addresses.add(ip)
+        sock.close()
+    except OSError:
+        pass
+    return sorted(addresses)
+
+
+def settings_page(request):
+    """Network/device settings page. IP addresses are informational and auto-detected."""
+    inventory = selectors.device_inventory()
+    controller = inventory.get('controller')
+    return render(request, 'monitoring/settings.html', {
+        'controller': controller,
+        'device_online': inventory.get('online', False),
+        'last_seen': inventory.get('last_seen'),
+        'dashboard_host': request.get_host(),
+        'dashboard_port': request.get_port(),
+        'lan_ips': _local_ipv4_addresses(),
+        'esp32_hostname': 'faultwatch.local',
+        'esp32_identifier': 'esp32-01',
+        'api_path': '/api/readings/',
+    })
+
+
+class NetworkInfoAPIView(APIView):
+    """Expose current dashboard network information to the Settings UI."""
+
+    def get(self, request):
+        inventory = selectors.device_inventory()
+        return response.Response({
+            'dashboard_host': request.get_host(),
+            'dashboard_port': request.get_port(),
+            'dashboard_api': request.build_absolute_uri('/api/readings/'),
+            'lan_ips': _local_ipv4_addresses(),
+            'esp32_hostname': 'faultwatch.local',
+            'esp32_identifier': 'esp32-01',
+            'esp32_online': inventory.get('online', False),
+            'last_seen': inventory.get('last_seen').isoformat() if inventory.get('last_seen') else None,
+        })
 
 
 def distribution_network(request):

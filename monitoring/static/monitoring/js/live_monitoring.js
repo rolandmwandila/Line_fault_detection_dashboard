@@ -188,20 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gaugeRegistry['total-load']) setGaugeValue(gaugeRegistry['total-load'], reading.system_load);
         if (gaugeRegistry['avg-load']) setGaugeValue(gaugeRegistry['avg-load'], averageLoad());
 
-        const alarmBox = document.getElementById('live-alarm');
-        const eventsList = document.getElementById('live-events');
-        if (alarmBox && eventsList) {
-            if (reading.fault_status) {
-                alarmBox.className = 'alert alert-danger';
-                alarmBox.textContent = `Fault detected: ${reading.fault_type || 'Unknown'} at ${reading.fault_location || 'unknown location'}`;
-                eventsList.insertAdjacentHTML('afterbegin', `<li class="list-group-item">${new Date(reading.timestamp).toLocaleTimeString()} - Fault: ${escapeHtml(reading.fault_type)}</li>`);
-            } else {
-                alarmBox.className = 'alert alert-success';
-                alarmBox.textContent = 'No active alarm.';
-                eventsList.insertAdjacentHTML('afterbegin', `<li class="list-group-item">${new Date(reading.timestamp).toLocaleTimeString()} - Normal measurement</li>`);
-            }
-            while (eventsList.children.length > 6) eventsList.removeChild(eventsList.lastChild);
-        }
+        renderAlarm(reading);
 
         lastUpdateAt = new Date(reading.timestamp);
         const updatedAtEl = document.querySelector('[data-live-updated-at]');
@@ -213,6 +200,36 @@ document.addEventListener('DOMContentLoaded', () => {
             deviceStatusEl.textContent = 'Online';
             deviceStatusEl.classList.add('healthy');
         }
+    }
+
+    function renderAlarm(reading) {
+        const alarmBox = document.getElementById('live-alarm');
+        const eventsList = document.getElementById('live-events');
+        if (!alarmBox || !eventsList || !reading) return;
+
+        const timestamp = reading.timestamp ? new Date(reading.timestamp).toLocaleTimeString() : 'just now';
+        if (reading.fault_status) {
+            const faultType = reading.fault_type || 'Unknown fault';
+            const location = reading.fault_location || 'unknown location';
+            const distance = reading.fault_distance != null
+                ? ` · Distance: ${Number(reading.fault_distance).toFixed(2)} km`
+                : '';
+            const device = reading.device_name || reading.device_identifier || `Device ${reading.device || ''}`;
+            alarmBox.className = 'alert alert-danger';
+            alarmBox.textContent = `FAULT: ${faultType} · ${location}${distance} · ${device}`;
+            eventsList.insertAdjacentHTML(
+                'afterbegin',
+                `<li class="list-group-item list-group-item-danger"><strong>${escapeHtml(timestamp)} - ${escapeHtml(faultType)}</strong><br>${escapeHtml(location)}${escapeHtml(distance)} · ${escapeHtml(device)}</li>`
+            );
+        } else {
+            alarmBox.className = 'alert alert-success';
+            alarmBox.textContent = 'No active alarm.';
+            eventsList.insertAdjacentHTML(
+                'afterbegin',
+                `<li class="list-group-item">${escapeHtml(timestamp)} - Normal measurement</li>`
+            );
+        }
+        while (eventsList.children.length > 6) eventsList.removeChild(eventsList.lastChild);
     }
 
     // "Xs ago" style freshness indicator, independent of new data arriving.
@@ -234,6 +251,10 @@ document.addEventListener('DOMContentLoaded', () => {
      * ------------------------------------------------------------------- */
     const wsUrl = (window.FaultWatch && window.FaultWatch.wsUrl) ? window.FaultWatch.wsUrl() : `ws://${window.location.host}/ws/live/`;
     const socket = new WebSocket(wsUrl);
+
+    if (bootstrap.latestReading) {
+        updateLiveFields(bootstrap.latestReading);
+    }
 
     socket.onmessage = event => {
         let payload;

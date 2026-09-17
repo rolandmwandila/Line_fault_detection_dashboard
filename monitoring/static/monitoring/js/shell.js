@@ -110,6 +110,36 @@
         }
         refreshEsp32Status();
         setInterval(refreshEsp32Status, 5000);
+
+        const dashboardApi = window.FaultWatch.config.urls.dashboardApi || '/api/dashboard/';
+        const setStatus = (selector, value, healthy) => {
+            const element = document.querySelector(selector);
+            if (!element) return;
+            element.textContent = value;
+            element.classList.toggle('healthy', healthy);
+            element.classList.toggle('unhealthy', !healthy);
+        };
+        async function refreshOperationalStatus() {
+            const started = performance.now();
+            try {
+                const response = await fetch(`${dashboardApi}?_=${Date.now()}`, { cache: 'no-store' });
+                if (!response.ok) throw new Error(`status ${response.status}`);
+                const data = await response.json();
+                const latency = Math.round(performance.now() - started);
+                setStatus('[data-api-latency]', `${latency} ms`, true);
+                setStatus('[data-database-status]', 'Connected', true);
+                setStatus('[data-network-status]', data.online_devices > 0 ? 'Connected' : 'No device', data.online_devices > 0);
+                if (data.latest_timestamp) {
+                    setStatus('[data-last-update]', new Date(data.latest_timestamp).toLocaleTimeString(), true);
+                }
+            } catch (error) {
+                setStatus('[data-api-latency]', 'Unavailable', false);
+                setStatus('[data-database-status]', 'Unavailable', false);
+                setStatus('[data-network-status]', 'Unavailable', false);
+            }
+        }
+        refreshOperationalStatus();
+        setInterval(refreshOperationalStatus, 5000);
     });
 
     // Shared helper: apply a health level ('healthy' | 'warning' | 'critical')

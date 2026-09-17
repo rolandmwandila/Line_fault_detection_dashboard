@@ -26,6 +26,8 @@ HEALTH_CRITICAL = 'critical'
 def device_inventory():
     """Return the ESP32-S3 monitoring kit and its heartbeat-derived status."""
     device = Device.objects.filter(identifier='esp32-01').first()
+    if device is None:
+        device = Device.objects.filter(is_active=True).order_by('-last_seen').first()
     online = bool(device and device.is_online)
     last_seen = device.last_seen if device else None
     status = 'online' if online else 'offline'
@@ -101,6 +103,20 @@ def current_fault_readings():
         if latest and latest.fault_status:
             current_faults.append(latest)
     return current_faults
+
+
+def fault_type_breakdown():
+    """Count persisted fault readings for the historical distribution chart."""
+    breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
+    for fault_type in SensorReading.objects.filter(fault_status=True).values_list('fault_type', flat=True):
+        normalized = (fault_type or '').strip().lower()
+        if 'lllg' in normalized:
+            breakdown['lllg'] += 1
+        elif 'llg' in normalized or 'ground' in normalized or 'lg' in normalized:
+            breakdown['lg'] += 1
+        elif 'll' in normalized or 'line' in normalized:
+            breakdown['ll'] += 1
+    return breakdown
 
 
 def dashboard_summary():

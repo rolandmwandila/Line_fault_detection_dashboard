@@ -6,16 +6,15 @@
 #include <LiquidCrystal_I2C.h>
 #include <math.h>
 
-
 // ============================================================
 // WIFI CONFIGURATION
 // ============================================================
 
 // CHANGE THESE
 
-const char* WIFI_SSID ="Design Studio22";
-const char* WIFI_PASSWORD ="123456789";
-const char* DASHBOARD_API_URL = "http://192.168.137.222:8000/api/readings/";
+const char* WIFI_SSID ="ZIWRATH";
+const char* WIFI_PASSWORD ="12125555";
+const char* DASHBOARD_API_URL = "http://192.168.1.51:8000/api/readings/";
 const char* DEVICE_IDENTIFIER = "esp32-01";
 // ============================================================
 // WEB SERVER
@@ -223,7 +222,7 @@ unsigned long lastDashboardRequest = 0;
 // Dashboard considered disconnected
 // if no request is received for 5 seconds.
 
-const unsigned long DASHBOARD_TIMEOUT = 5000;
+const unsigned long DASHBOARD_TIMEOUT = 75000;
 
 
 IPAddress dashboardClientIP;
@@ -248,7 +247,7 @@ unsigned long lastWiFiCheck = 0;
 
 const unsigned long WIFI_CHECK_INTERVAL = 5000;
 
-const unsigned long DASHBOARD_POST_INTERVAL = 2000;
+const unsigned long DASHBOARD_POST_INTERVAL = 30000;
 
 unsigned long lastDashboardPost = 0;
 
@@ -1590,6 +1589,16 @@ void postReadingToDashboard()
 
     Serial.print("Dashboard HTTP: ");
     Serial.println(statusCode);
+    if (statusCode > 0) {
+        dashboardConnected = statusCode >= 200 && statusCode < 300;
+        if (dashboardConnected) {
+            lastDashboardRequest = millis();
+        }
+    } else {
+        dashboardConnected = false;
+        Serial.print("Dashboard error: ");
+        Serial.println(http.errorToString(statusCode).c_str());
+    }
 
     http.end();
 }
@@ -2907,27 +2916,17 @@ void loop()
 
     else
     {
-        Serial.println(
-            "WIFI: DISCONNECTED"
-        );
+        Serial.println("WIFI: DISCONNECTED");
     }
-
-
     if (
         dashboardConnected
     )
     {
-        Serial.println(
-            "DASHBOARD: CONNECTED"
-        );
+        Serial.println("DASHBOARD: CONNECTED");
 
-        Serial.print(
-            "DASHBOARD IP: "
-        );
+        Serial.print("DASHBOARD IP: ");
 
-        Serial.println(
-            dashboardClientIP
-        );
+        Serial.println(dashboardClientIP);
     }
 
     else
@@ -2936,32 +2935,15 @@ void loop()
             "DASHBOARD: NOT CONNECTED"
         );
     }
-
-
     Serial.println(
-        "==============================="
-    );
-
-
+        "===============================");
     // ========================================================
     // LCD
     // ========================================================
 
     displayCurrents();
-
-
-    delay(
-        1000
-    );
-
-
+    delay(1000);
     displayVoltages();
-
-
     displayFault();
-
-
-    delay(
-        500
-    );
+    delay(500);
 }

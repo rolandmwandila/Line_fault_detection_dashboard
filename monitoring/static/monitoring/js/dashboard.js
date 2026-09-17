@@ -151,9 +151,30 @@ document.addEventListener('DOMContentLoaded', () => {
         `).join('');
     }
 
+    function renderSystemFault(faults, latest) {
+        const summary = document.querySelector('[data-system-fault]');
+        const fault = Array.isArray(faults) ? faults[0] : null;
+        if (!summary) return;
+        if (!latest || !latest.fault_status || !fault || !fault.fault_status) {
+            summary.hidden = true;
+            summary.textContent = '';
+            return;
+        }
+        const faultType = fault.fault_type || 'Fault detected';
+        const location = fault.fault_location ? ` · ${fault.fault_location}` : '';
+        const distance = fault.fault_distance != null ? ` · ${Number(fault.fault_distance).toFixed(2)} km` : '';
+        summary.hidden = false;
+        summary.innerHTML = `Fault type: <strong>${escapeHtml(faultType)}</strong>${escapeHtml(location)}${escapeHtml(distance)}`;
+    }
+
+    const escapeHtml = (window.FaultWatch && window.FaultWatch.escapeHtml) || (v => String(v ?? ''));
+
     function refresh() {
-        fetch(dashboardApi)
-            .then(res => res.json())
+        fetch(`${dashboardApi}?_=${Date.now()}`, { cache: 'no-store' })
+            .then(res => {
+                if (!res.ok) throw new Error(`Dashboard API returned ${res.status}`);
+                return res.json();
+            })
             .then(data => {
                 // Hero banner stats (Feeders / Devices / Active faults / Faults today).
                 document.querySelector('[data-kpi="active_feeders"]').textContent = data.active_feeders;
@@ -162,6 +183,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.querySelector('[data-kpi="faults_today"]').textContent = data.faults_today;
                 if (data.latest_timestamp) {
                     setText('[data-kpi="latest_timestamp"]', new Date(data.latest_timestamp).toLocaleTimeString());
+                }
+                if (data.latest) {
+                    setText('[data-kpi-text="current_load"]', Number(data.latest.system_load || 0).toFixed(1));
+                    setText('[data-kpi-text="active_power"]', Number(data.latest.active_power || 0).toFixed(1));
                 }
                 // Hero banner side "System Health" card tone.
                 const healthLabelEl = document.querySelector('[data-kpi-text="system_health_label"]');
@@ -220,12 +245,51 @@ document.addEventListener('DOMContentLoaded', () => {
                     );
                 }
 
+                renderSystemFault(data.active_fault_details || [], data.latest);
+
+                if (data.fault_type_breakdown) {
+                    Object.entries(data.fault_type_breakdown).forEach(([type, count]) => {
+                        const el = document.querySelector(`[data-fault-type="${type}"]`);
+                        if (el) el.textContent = count || 0;
+                    });
+                    if (window.FaultWatch.updateFaultTypeChart) {
+                        window.FaultWatch.updateFaultTypeChart(data.fault_type_breakdown);
+                    }
+                }
+
                 renderEvents(data.events);
             })
             .catch(err => console.error('Dashboard refresh failed', err));
     }
 
-    // Poll every 15s — cheap enough for this dataset size and keeps the
-    // overview page current without needing a dedicated WS channel.
-    setInterval(refresh, 15000);
+    let refreshTimer = null;
+    function refreshFromSocket() {
+        if (refreshTimer) return;
+        refreshTimer = setTimeout(() => {
+            refreshTimer = null;
+            refresh();
+        }, 100);
+    }
+
+    refresh();
+    // Poll frequently so updates continue even when WebSockets are unavailable.
+    setInterval(refresh, 5000);
+
+    function connectLiveFeed() {
+        const wsUrl = (window.FaultWatch && window.FaultWatch.wsUrl)
+            ? window.FaultWatch.wsUrl()
+            : `ws://${window.location.host}/ws/live/`;
+        const socket = new WebSocket(wsUrl);
+        socket.onmessage = event => {
+            try {
+                const payload = JSON.parse(event.data);
+                if (payload.type === 'new_reading') refreshFromSocket();
+            } catch (err) {
+                console.error('Invalid dashboard WS payload', err);
+            }
+        };
+        socket.onclose = () => setTimeout(connectLiveFeed, 2000);
+        socket.onerror = () => socket.close();
+    }
+    connectLiveFeed();
 });

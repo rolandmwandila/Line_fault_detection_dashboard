@@ -117,12 +117,14 @@
 
 {% block scripts %}
 {{ history_json|json_script:"live-history-data" }}
+{{ latest_reading_json|json_script:"latest-reading-data" }}
 <script>
     window.FaultWatch = window.FaultWatch || {};
     window.FaultWatch.liveBootstrap = {
         history: JSON.parse(document.getElementById('live-history-data').textContent),
         selectedFeeder: "{{ selected_feeder|default_if_none:'' }}",
         selectedDevice: "{{ selected_device|default_if_none:'' }}"
+        , latestReading: JSON.parse(document.getElementById('latest-reading-data').textContent || 'null')
     };
 </script>
 <script src="{% static 'monitoring/js/live_monitoring.js' %}"></script>

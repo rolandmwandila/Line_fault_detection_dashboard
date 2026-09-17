@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="page-header settings-page" data-settings-page>
+    <div>
+        <div class="eyebrow">SYSTEM CONFIGURATION</div>
+        <h1>Settings</h1>
+        <p class="text-muted mb-0">FaultWatch network and ESP32-S3 connection information.</p>
+    </div>
+</div>
+
+<div class="settings-grid">
+    <section class="card settings-card">
+        <div class="settings-card-header">
+            <div>
+                <h2>ESP32-S3 Connection</h2>
+                <p>The controller IP is assigned automatically by the Wi-Fi network.</p>
+            </div>
+            <span class="settings-status" data-settings-device-status>Checking…</span>
+        </div>
+        <div class="settings-rows">
+            <div class="settings-row"><span>Device</span><strong>{{ esp32_identifier }}</strong></div>
+            <div class="settings-row"><span>Hostname</span><strong>{{ esp32_hostname }}</strong></div>
+            <div class="settings-row"><span>Connection</span><strong data-settings-device-connection>{% if device_online %}Connected{% else %}Disconnected{% endif %}</strong></div>
+            <div class="settings-row"><span>Last telemetry</span><strong data-settings-last-seen>{{ last_seen|date:'H:i:s'|default:'No telemetry received' }}</strong></div>
+        </div>
+        <div class="settings-note">
+            <i class="bi bi-info-circle"></i>
+            <span>You do <strong>not</strong> need to enter or update the ESP32 IP address. The ESP32 uses its saved Wi-Fi credentials and identifies itself as <strong>faultwatch.local</strong>.</span>
+        </div>
+    </section>
+
+    <section class="card settings-card">
+        <div class="settings-card-header">
+            <div>
+                <h2>Dashboard Network</h2>
+                <p>Current network information detected by Django.</p>
+            </div>
+            <span class="settings-live-dot"><span></span> Live</span>
+        </div>
+        <div class="settings-rows">
+            <div class="settings-row"><span>Dashboard host</span><strong data-dashboard-host>{{ dashboard_host }}</strong></div>
+            <div class="settings-row"><span>Dashboard port</span><strong data-dashboard-port>{{ dashboard_port }}</strong></div>
+            <div class="settings-row"><span>API endpoint</span><strong data-dashboard-api>{{ dashboard_host }}/api/readings/</strong></div>
+            <div class="settings-row settings-row-stack"><span>Detected LAN IPv4</span><strong data-dashboard-lan-ips>{% if lan_ips %}{{ lan_ips|join:', ' }}{% else %}Not detected{% endif %}</strong></div>
+        </div>
+        <div class="settings-note">
+            <i class="bi bi-shield-check"></i>
+            <span>Run Django with <code>python manage.py runserver 0.0.0.0:8000</code> so the ESP32 can reach the dashboard over the local Wi-Fi network.</span>
+        </div>
+    </section>
+
+    <section class="card settings-card settings-card-wide">
+        <div class="settings-card-header">
+            <div>
+                <h2>Changing Wi-Fi Networks</h2>
+                <p>No code changes are required when you move FaultWatch to another Wi-Fi network.</p>
+            </div>
+        </div>
+        <div class="network-steps">
+            <div class="network-step"><span>1</span><div><strong>Power the ESP32-S3</strong><p>It first tries the Wi-Fi credentials already saved in flash memory.</p></div></div>
+            <div class="network-step"><span>2</span><div><strong>Use FaultWatch-Setup if needed</strong><p>If the saved network is unavailable, connect your phone or laptop to the ESP32's <strong>FaultWatch-Setup</strong> hotspot and select the new Wi-Fi.</p></div></div>
+            <div class="network-step"><span>3</span><div><strong>Start the dashboard on the same network</strong><p>The ESP32 automatically searches the local network for the FaultWatch Django server on port 8000.</p></div></div>
+            <div class="network-step"><span>4</span><div><strong>Verify this page</strong><p>Return here to see the live ESP32 connection and current dashboard network details.</p></div></div>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'monitoring/js/settings.js' %}"></script>
+{% endblock %}
