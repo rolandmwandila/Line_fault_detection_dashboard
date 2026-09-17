@@ -76,6 +76,7 @@ class DashboardAPIView(APIView):
             'voltage_trend': summary['voltage_trend'],
             'current_trend': summary['current_trend'],
             'phase_summary': summary['phase_summary'],
+            'no_power': summary['no_power'],
             'energy_trend': summary['energy_trend'],
             'events': [
                 {
@@ -100,7 +101,13 @@ def dashboard(request):
     fault_type_breakdown = selectors.fault_type_breakdown()
     latest = summary['latest_reading']
     active_fault_readings = selectors.current_fault_readings()
-    industrial_status = 'fault' if latest and latest.fault_status else ('ok' if latest else 'offline')
+    no_power = selectors.reading_has_no_power(latest)
+    industrial_status = (
+        'fault' if latest and latest.fault_status
+        else 'no_power' if no_power
+        else 'ok' if latest
+        else 'offline'
+    )
     fault_distance_km = None
     if latest and latest.fault_status and latest.fault_distance is not None:
         fault_distance_km = max(0, min(float(latest.fault_distance), 0.8))
@@ -146,6 +153,7 @@ def dashboard(request):
         'severity_breakdown': severity_breakdown,
         'fault_type_breakdown': fault_type_breakdown,
         'active_fault_reading': active_fault_readings[0] if active_fault_readings else None,
+        'no_power': no_power,
         'industrial_distributor': industrial_distributor,
         'industrial_sensor_online': selectors.device_inventory()['online'],
     })
@@ -427,13 +435,19 @@ def distribution_network(request):
                 )
 
     selected_id = request.GET.get("feeder")
-    selected_feeder = next((f for f in feeders if f["id"] == selected_id), feeders[0])
-    if selected_feeder.get('id') == 'F1':
+    all_distributors = not selected_id
+    selected_feeder = next((f for f in feeders if f["id"] == selected_id), None)
+    if selected_feeder:
+        selected_feeder['events'] = [
+            event for event in selected_feeder.get('events', [])
+            if event['level'] == 'critical'
+        ]
+    if selected_feeder and selected_feeder.get('id') == 'F1':
         selected_feeder.setdefault('fault_type', esp32_reading.fault_type if esp32_reading and esp32_reading.fault_status else 'Fault')
         selected_feeder.setdefault('fault_distance_km', fault_distance_km)
         selected_feeder.setdefault('fault_position_pct', fault_position_pct)
         selected_feeder['sensor_statuses'] = sensor_statuses
-    elif not selected_feeder.get('sensor_statuses'):
+    elif selected_feeder and not selected_feeder.get('sensor_statuses'):
         selected_feeder['sensor_statuses'] = ['ok', 'ok', 'ok', 'ok']
     industrial_faults = []
     if esp32_reading and esp32_reading.fault_status and esp32_reading.fault_distance is not None:
@@ -461,22 +475,26 @@ def distribution_network(request):
         },
     ]
 
+    esp32_devices = Device.objects.filter(identifier__icontains='esp32', is_active=True)
     network_kpis = {
         "total_feeders": len(feeders),
         "online_feeders": sum(1 for f in feeders if f["status"] != "offline"),
         "total_length_km": sum(f["length_km"] for f in feeders),
         "sections_monitored": sum(len(f["sections"]) for f in feeders),
-        "active_faults": sum(1 for f in feeders if f["status"] == "fault"),
-        "devices_online": sum(
-            1 for f in feeders for d in f["devices"] if d["status"] == "online"
+        "active_faults": sum(
+            1 for feeder in feeders
+            for device in feeder["devices"]
+            if device["status"] == "fault"
         ),
-        "devices_total": sum(len(f["devices"]) for f in feeders),
+        "devices_online": sum(1 for device in esp32_devices if device.is_online),
+        "devices_total": esp32_devices.count(),
     }
 
     context = {
         "substation": substation,
         "feeders": feeders,
         "selected_feeder": selected_feeder,
+        "all_distributors": all_distributors,
         "feeders_geojson": feeders_geojson,
         "GOOGLE_MAPS_API_KEY": settings.GOOGLE_MAPS_API_KEY,
         "network_kpis": network_kpis,
@@ -563,7 +581,7 @@ def fault_history(request):
         'filters': request.GET,
         'history_chart_data': history_chart_data,
         'cleared_faults': cleared_faults,
-        'system_availability': 99.8,
+        'system_availability': selectors.system_availability(),
         'top_locations': top_locations,
         'severity_breakdown': severity_stats,
         'severity_total': severity_total,

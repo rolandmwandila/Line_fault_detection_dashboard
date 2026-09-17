@@ -25,7 +25,7 @@
     <article class="history-kpi"><span>Total faults</span><strong>{{ total_faults }}</strong><small>Recorded active fault events</small></article>
     <article class="history-kpi"><span>Active faults</span><strong>{{ active_faults }}</strong><small>Currently flagged by the system</small></article>
     <article class="history-kpi"><span>Cleared faults</span><strong>{{ cleared_faults }}</strong><small>Resolved readings on record</small></article>
-    <article class="history-kpi"><span>System availability</span><strong>{{ system_availability }}%</strong><small>Estimated distributor uptime</small></article>
+    <article class="history-kpi"><span>Telemetry availability</span><strong>{% if system_availability is not None %}{{ system_availability }}%{% else %}—{% endif %}</strong><small>Active monitoring devices online now</small></article>
 </section>
 
 <section class="history-panels">

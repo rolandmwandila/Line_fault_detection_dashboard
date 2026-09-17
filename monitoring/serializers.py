@@ -3,6 +3,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Device, SensorReading
+from .fault_diagnosis import diagnose_fault
 
 
 class DeviceSerializer(serializers.ModelSerializer):
@@ -43,9 +44,16 @@ class SensorReadingSerializer(serializers.ModelSerializer):
             'fault_type',
             'fault_distance',
             'fault_location',
+            'severity',
+            'cause',
+            'root_cause',
+            'corrective_action',
             'timestamp',
         ]
-        read_only_fields = ['id', 'device', 'energy_kwh']
+        read_only_fields = [
+            'id', 'device', 'energy_kwh', 'severity', 'cause', 'root_cause',
+            'corrective_action',
+        ]
 
     def create(self, validated_data):
         device_identifier = validated_data.pop('device_identifier', 'esp32-01')
@@ -53,6 +61,7 @@ class SensorReadingSerializer(serializers.ModelSerializer):
             validated_data['fault_type'] = ''
             validated_data['fault_distance'] = None
             validated_data['fault_location'] = ''
+        validated_data.update(diagnose_fault(validated_data))
         device, _ = Device.objects.get_or_create(
             identifier=device_identifier,
             defaults={'name': 'ESP32 Device', 'location': 'Primary Feeder'}

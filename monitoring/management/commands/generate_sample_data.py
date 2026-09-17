@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from monitoring.models import Device, Feeder, SensorReading
+from monitoring.fault_diagnosis import diagnose_fault
 
 FEEDER_SEED = [
     {'code': 'FDR-01', 'name': 'North Industrial Feeder', 'substation': 'Substation A', 'capacity': 750.0},
@@ -19,28 +20,6 @@ DEVICE_SEED = [
     # Deliberately left "offline" (last_seen far in the past) to exercise
     # the offline-device KPI and status indicators.
     {'identifier': 'esp32-04', 'name': 'Monitor Unit 4', 'location': 'Section D', 'feeder': 'FDR-02'},
-]
-
-
-FAULT_PROFILES = [
-    {
-        'severity': 'critical',
-        'cause': 'Insulation breakdown',
-        'root_cause': 'Degraded cable insulation allowed a line-to-ground short under load.',
-        'corrective_action': 'Isolate the affected segment, replace the damaged cable run, and re-test insulation resistance before re-energizing.',
-    },
-    {
-        'severity': 'major',
-        'cause': 'Sustained overload',
-        'root_cause': 'Load on this feeder exceeded rated capacity during peak demand, tripping protection.',
-        'corrective_action': 'Rebalance load across adjacent feeders and review demand forecasts for this section.',
-    },
-    {
-        'severity': 'minor',
-        'cause': 'Transient disturbance',
-        'root_cause': 'A brief external disturbance (likely a switching transient) caused a momentary trip.',
-        'corrective_action': 'No physical repair required; monitor for recurrence and log the event.',
-    },
 ]
 
 
@@ -105,11 +84,18 @@ class Command(BaseCommand):
                 fault_distance = round(random.uniform(0.2, 2.5), 2) if fault_status else None
                 fault_location = device.location if fault_status else ''
 
-                profile = random.choice(FAULT_PROFILES) if fault_status else None
-                severity = profile['severity'] if profile else ''
-                cause = profile['cause'] if profile else ''
-                root_cause = profile['root_cause'] if profile else ''
-                corrective_action = profile['corrective_action'] if profile else ''
+                diagnosis = diagnose_fault({
+                    'fault_status': fault_status,
+                    'fault_type': fault_type,
+                    'phase_r_voltage': phase_r_voltage,
+                    'phase_y_voltage': phase_y_voltage,
+                    'phase_b_voltage': phase_b_voltage,
+                    'phase_r_current': phase_r_current,
+                    'phase_y_current': phase_y_current,
+                    'phase_b_current': phase_b_current,
+                    'frequency': frequency,
+                    'system_load': system_load,
+                })
                 # The fault "cleared" on the next sample in this generator,
                 # so duration is simply one sampling interval, jittered a
                 # little so the fault list doesn't show identical durations.
@@ -135,10 +121,7 @@ class Command(BaseCommand):
                     fault_type=fault_type,
                     fault_distance=fault_distance,
                     fault_location=fault_location,
-                    severity=severity,
-                    cause=cause,
-                    root_cause=root_cause,
-                    corrective_action=corrective_action,
+                    **diagnosis,
                     duration_seconds=duration_seconds,
                     timestamp=timestamp,
                 )

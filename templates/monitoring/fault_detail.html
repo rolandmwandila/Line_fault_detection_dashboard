@@ -34,6 +34,9 @@
         </div>
 
         <hr class="my-4">
+        <h6 class="text-uppercase text-muted small fw-bold">Detected Cause</h6>
+        <p class="fault-detail-text">{{ fault.cause|default:'Cause not yet determined for this event.' }}</p>
+
         <h6 class="text-uppercase text-muted small fw-bold">Root Cause</h6>
         <p class="fault-detail-text">{{ fault.root_cause|default:'Root cause not yet recorded for this event.' }}</p>
 

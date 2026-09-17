@@ -23,6 +23,18 @@ HEALTH_WARNING = 'warning'
 HEALTH_CRITICAL = 'critical'
 
 
+def reading_has_no_power(reading):
+    """Return whether all monitored phases report zero voltage."""
+    return bool(reading and all(
+        voltage <= 0
+        for voltage in (
+            reading.phase_r_voltage,
+            reading.phase_y_voltage,
+            reading.phase_b_voltage,
+        )
+    ))
+
+
 def device_inventory():
     """Return the ESP32-S3 monitoring kit and its heartbeat-derived status."""
     device = Device.objects.filter(identifier='esp32-01').first()
@@ -74,6 +86,15 @@ def device_status_counts():
     return online, offline
 
 
+def system_availability():
+    """Return current telemetry availability from active device heartbeats."""
+    total = Device.objects.filter(is_active=True).count()
+    if not total:
+        return None
+    online, _ = device_status_counts()
+    return round(online * 100 / total, 1)
+
+
 def feeder_status_counts():
     total = Feeder.objects.count()
     online = Feeder.objects.filter(status=Feeder.STATUS_ONLINE).count()
@@ -84,6 +105,8 @@ def system_health(active_faults, offline_devices, latest_reading):
     """Very simple, explainable health scoring: critical > warning > healthy."""
     if active_faults > 0 or offline_devices > 0:
         return HEALTH_CRITICAL if active_faults > 0 else HEALTH_WARNING
+    if reading_has_no_power(latest_reading):
+        return HEALTH_WARNING
     if (latest_reading and latest_reading.frequency > 0
             and not (FREQUENCY_NOMINAL_LOW <= latest_reading.frequency <= FREQUENCY_NOMINAL_HIGH)):
         return HEALTH_WARNING
@@ -192,6 +215,7 @@ def dashboard_summary():
         'phase_y': phase_summary['y'],
         'phase_b': phase_summary['b'],
         'phase_summary': phase_summary,
+        'no_power': reading_has_no_power(latest_reading),
         'energy_trend': energy_trend,
     }
 
