@@ -80,6 +80,10 @@
             <span class="hero-side-label">Active Power</span>
             <span class="hero-side-value"><span data-kpi-text="active_power">{{ latest_reading.active_power|floatformat:1|default:'--' }}</span><small>W</small></span>
         </div>
+        <div class="hero-side-card">
+            <span class="hero-side-label">Estimated Fault Distance</span>
+            <span class="hero-side-value"><span data-kpi-text="fault_distance">{% if active_fault_reading and active_fault_reading.fault_distance is not None %}{{ active_fault_reading.fault_distance|floatformat:2 }}{% else %}--{% endif %}</span><small>km</small></span>
+        </div>
     </div>
 </div>
 
@@ -289,8 +293,8 @@
                 </div>
                 <div class="fault-severity-row">
                     <span class="fault-severity-dot is-minor"></span>
-                    <span>Triple-Line-to-Ground (LLLG)</span>
-                    <strong data-fault-type="lllg">{{ fault_type_breakdown.lllg|default:'--' }}</strong>
+                    <span>Three-Phase (LLL / R-Y-B)</span>
+                    <strong data-fault-type="lll">{{ fault_type_breakdown.lll|default:'--' }}</strong>
                 </div>
             </div>
         </div>
@@ -339,7 +343,7 @@
         faultTypeBreakdown: {
             lg: Number(faultTypeData.lg || 0),
             ll: Number(faultTypeData.ll || 0),
-            lllg: Number(faultTypeData.lllg || 0)
+            lll: Number(faultTypeData.lll || 0)
         },
         activeFaultDetails: []
     };
@@ -351,7 +355,7 @@
             faultTypeChart.data.datasets[0].data = [
                 Number(breakdown.lg || 0),
                 Number(breakdown.ll || 0),
-                Number(breakdown.lllg || 0)
+                Number(breakdown.lll || 0)
             ];
             faultTypeChart.update('none');
         };

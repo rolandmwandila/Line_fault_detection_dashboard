@@ -129,7 +129,7 @@ def dashboard(request):
         'fault_type': getattr(latest, 'fault_type', '') or 'Fault',
         'fault_distance_km': fault_distance_km,
         'fault_position_pct': fault_position_pct,
-        'fault_position_x': 180 + (fault_position_pct / 100 * 720) if fault_position_pct is not None else None,
+        'fault_position_x': 116 + (fault_distance_km / 0.8) * (960 - 116) if fault_distance_km is not None else None,
         'sensor_statuses': sensor_statuses,
         'load_pct': latest.system_load if latest else None,
         'voltage': ((latest.phase_r_voltage + latest.phase_y_voltage + latest.phase_b_voltage) / 3) if latest else None,
@@ -185,6 +185,10 @@ def live_monitoring(request):
         'selected_device': device_id,
         'selected_range': minutes,
         'history_json': history,
+        'device_feeder_map': {
+            str(device.id): str(device.feeder_id or '')
+            for device in devices
+        },
         'avg_load': avg_load,
         'latest_reading_json': SensorReadingSerializer(latest_reading).data if latest_reading else None,
     })
@@ -415,7 +419,7 @@ def distribution_network(request):
         'fault_type': esp32_reading.fault_type if esp32_reading and esp32_reading.fault_status else 'Fault',
         'fault_distance_km': fault_distance_km,
         'fault_position_pct': fault_position_pct,
-        'fault_position_x': (180 + ((fault_position_pct or 0) / 100) * 720) if fault_position_pct is not None else None,
+        'fault_position_x': 116 + (fault_distance_km / industrial_span_km) * (960 - 116) if fault_distance_km is not None else None,
         'sensor_statuses': sensor_statuses,
         'length_km': industrial_span_km,
         'voltage': feeders[0].get('voltage'),
@@ -465,6 +469,7 @@ def distribution_network(request):
             "source_voltage": "11 kV",
             "distribution_voltage": "400 V",
             "length_km": industrial_span_km,
+            "fault_distance_km": fault_distance_km if esp32_reading and esp32_reading.fault_status else None,
             "endpoint_name": "Industrial Estate",
             # The first point is the transformer/tap position. The route then
             # follows one radial 400 V distributor away from that point.

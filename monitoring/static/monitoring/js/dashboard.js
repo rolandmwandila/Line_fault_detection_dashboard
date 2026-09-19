@@ -167,9 +167,80 @@ document.addEventListener('DOMContentLoaded', () => {
         summary.innerHTML = `Fault type: <strong>${escapeHtml(faultType)}</strong>${escapeHtml(location)}${escapeHtml(distance)}`;
     }
 
+    function renderTopologyStatus(data) {
+        const topology = document.querySelector('[data-topology-status]');
+        const badge = document.querySelector('[data-topology-badge]');
+        const line = document.querySelector('[data-topology-line]');
+        const faultLine = document.querySelector('[data-topology-fault-line]');
+        const faultMarker = document.querySelector('[data-topology-fault-marker]');
+        if (!topology || !badge || !line) return;
+
+        const status = data.no_power ? 'no_power' : data.latest && data.latest.fault_status ? 'fault' : 'ok';
+        topology.dataset.topologyStatus = status;
+        topology.classList.toggle('is-fault', status === 'fault');
+        topology.classList.toggle('is-offline', status === 'no_power');
+        topology.classList.toggle('is-healthy', status === 'ok');
+        badge.classList.toggle('status-fault', status === 'fault');
+        badge.classList.toggle('status-offline', status === 'no_power');
+        badge.classList.toggle('status-healthy', status === 'ok');
+        badge.textContent = status === 'fault' ? 'FAULT DETECTED' : status === 'no_power' ? 'NO POWER FLOWING' : 'NO FAULT';
+        line.setAttribute('stroke', status === 'no_power' ? '#64748B' : '#16A34A');
+
+        const activeFault = data.active_fault_details && data.active_fault_details[0];
+        const faultDistance = activeFault && Number(activeFault.fault_distance);
+        const faultX = Number.isFinite(faultDistance) ? 116 + (Math.max(0, Math.min(faultDistance, 0.8)) / 0.8) * (960 - 116) : 116;
+        if (faultLine) {
+            faultLine.setAttribute('x2', faultX.toFixed(1));
+            faultLine.hidden = status !== 'fault' || !Number.isFinite(faultDistance);
+        }
+        if (faultMarker) {
+            faultMarker.setAttribute('transform', `translate(${faultX.toFixed(1)} 0)`);
+            faultMarker.hidden = status !== 'fault' || !Number.isFinite(faultDistance);
+        }
+
+        const faultSummary = document.querySelector('[data-topology-fault-summary]');
+        const faultCallout = document.querySelector('[data-topology-callout]');
+        const faultType = activeFault && (activeFault.fault_type || 'Fault');
+        const hasFault = status === 'fault' && Number.isFinite(faultDistance);
+        if (faultSummary) faultSummary.hidden = !hasFault;
+        if (faultCallout) faultCallout.hidden = !hasFault;
+        const faultTypeEl = document.querySelector('[data-topology-fault-type]');
+        const faultDistanceEl = document.querySelector('[data-topology-fault-distance]');
+        const calloutTypeEl = document.querySelector('[data-topology-fault-callout-type]');
+        const calloutDistanceEl = document.querySelector('[data-topology-fault-callout-distance]');
+        if (hasFault) {
+            const formattedDistance = `${faultDistance.toFixed(2)} km`;
+            if (faultTypeEl) faultTypeEl.textContent = `Fault Type: ${faultType}`;
+            if (faultDistanceEl) faultDistanceEl.textContent = `Estimated Distance: ${formattedDistance}`;
+            if (calloutTypeEl) calloutTypeEl.textContent = `${faultType} on monitored radial line`;
+            if (calloutDistanceEl) calloutDistanceEl.textContent = `${formattedDistance} from supply`;
+        }
+
+        const latest = data.latest || {};
+        const phaseSummary = data.phase_summary || {};
+        const phaseValues = Object.values(phaseSummary);
+        const average = metric => {
+            const values = phaseValues.map(phase => Number(phase[metric])).filter(Number.isFinite);
+            return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+        };
+        const topologyValues = {
+            load: Number(latest.system_load),
+            voltage: average('voltage'),
+            current: average('current'),
+        };
+        Object.entries(topologyValues).forEach(([metric, value]) => {
+            const element = document.querySelector(`[data-topology-kpi="${metric}"]`);
+            if (element) element.textContent = Number.isFinite(value) ? `${value.toFixed(1)}${metric === 'load' ? '%' : metric === 'voltage' ? ' V' : ' A'}` : '--';
+        });
+
+    }
+
     const escapeHtml = (window.FaultWatch && window.FaultWatch.escapeHtml) || (v => String(v ?? ''));
 
+    let refreshInFlight = false;
     function refresh() {
+        if (refreshInFlight || document.hidden) return;
+        refreshInFlight = true;
         fetch(`${dashboardApi}?_=${Date.now()}`, { cache: 'no-store' })
             .then(res => {
                 if (!res.ok) throw new Error(`Dashboard API returned ${res.status}`);
@@ -188,6 +259,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     setText('[data-kpi-text="current_load"]', Number(data.latest.system_load || 0).toFixed(1));
                     setText('[data-kpi-text="active_power"]', Number(data.latest.active_power || 0).toFixed(1));
                 }
+                const activeFault = data.active_fault_details && data.active_fault_details[0];
+                setText(
+                    '[data-kpi-text="fault_distance"]',
+                    activeFault && activeFault.fault_distance != null
+                        ? Number(activeFault.fault_distance).toFixed(2)
+                        : '--'
+                );
                 // Hero banner side "System Health" card tone.
                 const healthLabelEl = document.querySelector('[data-kpi-text="system_health_label"]');
                 if (healthLabelEl) {
@@ -213,6 +291,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (window.FaultWatch.setHealthBadge) window.FaultWatch.setHealthBadge(data.system_health);
                 if (window.FaultWatch.setNotifications) window.FaultWatch.setNotifications(data.events.filter(e => e.level === 'critical'));
+                renderTopologyStatus(data);
 
                 // Three-phase summary is sourced from the latest ESP32 reading.
                 if (data.phase_summary) {
@@ -259,37 +338,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 renderEvents(data.events);
             })
-            .catch(err => console.error('Dashboard refresh failed', err));
+            .catch(err => console.error('Dashboard refresh failed', err))
+            .finally(() => {
+                refreshInFlight = false;
+            });
     }
 
-    let refreshTimer = null;
-    function refreshFromSocket() {
-        if (refreshTimer) return;
-        refreshTimer = setTimeout(() => {
-            refreshTimer = null;
-            refresh();
-        }, 100);
-    }
-
+    const refreshIntervalMs = 5000;
     refresh();
-    // Poll frequently so updates continue even when WebSockets are unavailable.
-    setInterval(refresh, 5000);
-
-    function connectLiveFeed() {
-        const wsUrl = (window.FaultWatch && window.FaultWatch.wsUrl)
-            ? window.FaultWatch.wsUrl()
-            : `ws://${window.location.host}/ws/live/`;
-        const socket = new WebSocket(wsUrl);
-        socket.onmessage = event => {
-            try {
-                const payload = JSON.parse(event.data);
-                if (payload.type === 'new_reading') refreshFromSocket();
-            } catch (err) {
-                console.error('Invalid dashboard WS payload', err);
-            }
-        };
-        socket.onclose = () => setTimeout(connectLiveFeed, 2000);
-        socket.onerror = () => socket.close();
-    }
-    connectLiveFeed();
+    setInterval(refresh, refreshIntervalMs);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refresh();
+    });
 });

@@ -7,21 +7,17 @@
 (function () {
     function readConfig() {
         const node = document.getElementById('app-config');
-        if (!node) return { urls: {}, wsPath: '/ws/live/' };
+        if (!node) return { urls: {} };
         try {
             return JSON.parse(node.textContent);
         } catch (err) {
             console.error('Invalid app-config JSON', err);
-            return { urls: {}, wsPath: '/ws/live/' };
+            return { urls: {} };
         }
     }
 
     window.FaultWatch = window.FaultWatch || {};
     window.FaultWatch.config = readConfig();
-    window.FaultWatch.wsUrl = function () {
-        const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
-        return protocol + window.location.host + (window.FaultWatch.config.wsPath || '/ws/live/');
-    };
 
     document.addEventListener('DOMContentLoaded', () => {
         const pageLabels = {
@@ -140,6 +136,7 @@
         }
         refreshOperationalStatus();
         setInterval(refreshOperationalStatus, 5000);
+
     });
 
     // Shared helper: apply a health level ('healthy' | 'warning' | 'critical')

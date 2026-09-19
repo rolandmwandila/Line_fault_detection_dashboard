@@ -8,6 +8,7 @@
     </div>
 </section>
 
+<section class="report-overview-card">
 <form method="get" class="history-filters" data-report-form>
     <div class="live-filter-field" style="flex: 0 0 auto;">
         <label for="report_type">Report type</label>
@@ -29,7 +30,7 @@
     <div class="history-filter-actions"><button class="btn history-search" type="submit">Generate</button></div>
 </form>
 
-<section class="history-card report-summary-card mb-4">
+<section class="report-summary-card">
     <div class="history-table-heading">
         <div><h2>{{ period_label }}</h2><p>{{ summary.total_readings }} readings &middot; {{ summary.total_faults }} fault event(s)</p></div>
         <div class="report-actions">
@@ -44,6 +45,7 @@
         <article class="history-kpi"><span>Total energy</span><strong>{{ summary.total_energy_kwh }} kWh</strong><small>All radial distributors combined</small></article>
         <article class="history-kpi"><span>Avg frequency</span><strong>{{ summary.freq_avg }} Hz</strong><small>{% if summary.freq_min %}{{ summary.freq_min }}&ndash;{{ summary.freq_max }} Hz range{% else %}No data{% endif %}</small></article>
     </section>
+</section>
 </section>
 
 <section class="history-panels">

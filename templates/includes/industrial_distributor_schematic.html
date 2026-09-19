@@ -1,29 +1,27 @@
 {% with topology_status=industrial.status|default:'offline' %}
-<section class="electrical-topology electrical-topology--compact {% if topology_status == 'fault' %}is-fault{% elif topology_status == 'offline' %}is-offline{% else %}is-healthy{% endif %}" aria-label="Distribution network topology">
+<section class="electrical-topology electrical-topology--compact {% if topology_status == 'fault' %}is-fault{% elif topology_status == 'offline' or topology_status == 'no_power' %}is-offline{% else %}is-healthy{% endif %}" aria-label="Distribution network topology" data-topology-status="{{ topology_status }}">
     <div class="topology-toolbar">
-        <div class="topology-status-badge {% if topology_status == 'fault' %}status-fault{% elif topology_status == 'offline' %}status-offline{% else %}status-healthy{% endif %}">
-            {% if topology_status == 'fault' %}FAULT DETECTED{% elif topology_status == 'offline' %}OFFLINE{% else %}NO FAULT{% endif %}
+        <div class="topology-status-badge {% if topology_status == 'fault' %}status-fault{% elif topology_status == 'offline' or topology_status == 'no_power' %}status-offline{% else %}status-healthy{% endif %}" data-topology-badge>
+            {% if topology_status == 'fault' %}FAULT DETECTED{% elif topology_status == 'no_power' %}NO POWER FLOWING{% elif topology_status == 'offline' %}OFFLINE{% else %}NO FAULT{% endif %}
         </div>
-        {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
-            <div class="topology-fault-summary">
-                <span>Fault Type: {{ industrial.fault_type|default:'Fault' }}</span>
-                <span>Estimated Distance: {{ industrial.fault_distance_km|floatformat:2 }} km</span>
-            </div>
-        {% endif %}
+        <div class="topology-fault-summary" data-topology-fault-summary{% if topology_status != 'fault' or industrial.fault_distance_km is None %} hidden{% endif %}>
+            <span data-topology-fault-type>Fault Type: {{ industrial.fault_type|default:'Fault' }}</span>
+            <span data-topology-fault-distance>{% if industrial.fault_distance_km is not None %}Estimated Distance: {{ industrial.fault_distance_km|floatformat:2 }} km{% else %}Estimated Distance: --{% endif %}</span>
+        </div>
     </div>
 
     <div class="topology-kpi-strip" aria-label="Feeder summary metrics">
         <div class="topology-kpi">
             <span>Load</span>
-            <strong>{{ industrial.load_pct|floatformat:1|default:'--' }}%</strong>
+            <strong data-topology-kpi="load">{{ industrial.load_pct|floatformat:1|default:'--' }}%</strong>
         </div>
         <div class="topology-kpi">
             <span>Voltage</span>
-            <strong>{{ industrial.voltage|floatformat:1|default:'--' }} V</strong>
+            <strong data-topology-kpi="voltage">{{ industrial.voltage|floatformat:1|default:'--' }} V</strong>
         </div>
         <div class="topology-kpi">
             <span>Current</span>
-            <strong>{{ industrial.current|floatformat:1|default:'--' }} A</strong>
+            <strong data-topology-kpi="current">{{ industrial.current|floatformat:1|default:'--' }} A</strong>
         </div>
         <div class="topology-kpi">
             <span>Span</span>
@@ -31,20 +29,18 @@
         </div>
     </div>
 
-    {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
-        <div class="topology-callout" aria-live="polite">
+        <div class="topology-callout" aria-live="polite" data-topology-callout{% if topology_status != 'fault' or industrial.fault_distance_km is None %} hidden{% endif %}>
             <div class="callout-marker">!</div>
             <div class="callout-body">
                 <span class="callout-title">Fault location</span>
-                <strong>{{ industrial.fault_distance_km|floatformat:2 }} km from supply</strong>
-                <small>{{ industrial.fault_type|default:'Fault' }} on monitored radial line</small>
+                <strong data-topology-fault-callout-distance>{% if industrial.fault_distance_km is not None %}{{ industrial.fault_distance_km|floatformat:2 }} km from supply{% else %}-- km from supply{% endif %}</strong>
+                <small data-topology-fault-callout-type>{{ industrial.fault_type|default:'Fault' }} on monitored radial line</small>
             </div>
         </div>
-    {% endif %}
 
     <svg class="topology-svg" viewBox="0 0 1100 220" role="img" aria-labelledby="topology-title topology-desc">
         <title id="topology-title">Distribution network topology</title>
-        <desc id="topology-desc">Transformer, ESP32 sensor, four feeder monitoring points, distance markers and endpoint on a single radial distribution feeder.</desc>
+        <desc id="topology-desc">Transformer, one ESP32 sensor, distance reference points and endpoint on a single radial distribution feeder.</desc>
 
         <g font-family="Inter, Segoe UI, sans-serif">
             <g>
@@ -56,7 +52,8 @@
                 <text x="68" y="170" text-anchor="middle" fill="#0F172A" font-size="13" font-weight="700">Transformer</text>
             </g>
 
-            <line x1="116" y1="111" x2="960" y2="111" stroke="{% if topology_status == 'fault' %}#DC2626{% elif topology_status == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke-width="5" stroke-linecap="round"></line>
+            <line x1="116" y1="111" x2="960" y2="111" data-topology-line stroke="{% if topology_status == 'offline' or topology_status == 'no_power' %}#64748B{% else %}#16A34A{% endif %}" stroke-width="5" stroke-linecap="round"></line>
+            <line x1="116" y1="111" x2="{{ industrial.fault_position_x|default:'116' }}" y2="111" data-topology-fault-line stroke="#DC2626" stroke-width="5" stroke-linecap="round"{% if topology_status != 'fault' or industrial.fault_distance_km is None %} hidden{% endif %}></line>
 
             <g>
                 <line x1="116" y1="111" x2="166" y2="111" stroke="#16A34A" stroke-width="3" stroke-linecap="round"></line>
@@ -66,55 +63,32 @@
                 <text x="180" y="77" text-anchor="middle" fill="#065F46" font-size="10" font-weight="700">Sensor</text>
             </g>
 
-            {% with node_statuses=industrial.sensor_statuses|default:'ok,ok,ok,ok' %}
-                {% with sensor1_status=node_statuses.0|default:'ok' sensor2_status=node_statuses.1|default:'ok' sensor3_status=node_statuses.2|default:'ok' sensor4_status=node_statuses.3|default:'ok' %}
-                    {% with node1_fill='#16A34A' node2_fill='#16A34A' node3_fill='#16A34A' node4_fill='#16A34A' %}
-                        {% if sensor1_status == 'fault' %}{% with node1_fill='#DC2626' %}{% endwith %}{% endif %}
-                        {% if sensor2_status == 'fault' %}{% with node2_fill='#DC2626' %}{% endwith %}{% endif %}
-                        {% if sensor3_status == 'fault' %}{% with node3_fill='#DC2626' %}{% endwith %}{% endif %}
-                        {% if sensor4_status == 'fault' %}{% with node4_fill='#DC2626' %}{% endwith %}{% endif %}
-                        {% if sensor1_status == 'offline' %}{% with node1_fill='#64748B' %}{% endwith %}{% endif %}
-                        {% if sensor2_status == 'offline' %}{% with node2_fill='#64748B' %}{% endwith %}{% endif %}
-                        {% if sensor3_status == 'offline' %}{% with node3_fill='#64748B' %}{% endwith %}{% endif %}
-                        {% if sensor4_status == 'offline' %}{% with node4_fill='#64748B' %}{% endwith %}{% endif %}
-                    {% endwith %}
-                {% endwith %}
-            {% endwith %}
-
             <g>
                 <line x1="300" y1="111" x2="300" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
-                <circle cx="300" cy="111" r="8" fill="{% if industrial.sensor_statuses.0 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.0 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
-                <text x="300" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S1</text>
+                <circle cx="300" cy="111" r="6" fill="#64748B" stroke="#FFFFFF" stroke-width="2"></circle>
                 <text x="300" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.2 km</text>
             </g>
             <g>
                 <line x1="500" y1="111" x2="500" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
-                <circle cx="500" cy="111" r="8" fill="{% if industrial.sensor_statuses.1 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.1 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
-                <text x="500" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S2</text>
+                <circle cx="500" cy="111" r="6" fill="#64748B" stroke="#FFFFFF" stroke-width="2"></circle>
                 <text x="500" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.4 km</text>
             </g>
             <g>
                 <line x1="700" y1="111" x2="700" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
-                <circle cx="700" cy="111" r="8" fill="{% if industrial.sensor_statuses.2 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.2 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
-                <text x="700" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S3</text>
+                <circle cx="700" cy="111" r="6" fill="#64748B" stroke="#FFFFFF" stroke-width="2"></circle>
                 <text x="700" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.6 km</text>
             </g>
             <g>
                 <line x1="900" y1="111" x2="900" y2="58" stroke="#64748B" stroke-width="1.3" stroke-dasharray="4 4"></line>
-                <circle cx="900" cy="111" r="8" fill="{% if industrial.sensor_statuses.3 == 'fault' %}#DC2626{% elif industrial.sensor_statuses.3 == 'offline' %}#64748B{% else %}#16A34A{% endif %}" stroke="#FFFFFF" stroke-width="2"></circle>
-                <text x="900" y="44" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="800">S4</text>
+                <circle cx="900" cy="111" r="6" fill="#64748B" stroke="#FFFFFF" stroke-width="2"></circle>
                 <text x="900" y="146" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">0.8 km</text>
             </g>
 
-            {% if topology_status == 'fault' and industrial.fault_distance_km is not None %}
-                {% with fault_x=180|add:industrial.fault_position_pct|floatformat:0 %}
-                    <g>
-                        <circle cx="{{ fault_x }}" cy="111" r="14" fill="#FEE2E2" stroke="#DC2626" stroke-width="2"></circle>
-                        <path d="M{{ fault_x }} 97 L{{ fault_x }} 125 M{{ fault_x|add:'-8' }} 105 L{{ fault_x }} 97 L{{ fault_x|add:'8' }} 105 M{{ fault_x|add:'-8' }} 119 L{{ fault_x }} 125 L{{ fault_x|add:'8' }} 119" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" fill="none"></path>
-                        <text x="{{ fault_x }}" y="86" text-anchor="middle" fill="#DC2626" font-size="10" font-weight="800">FAULT</text>
-                    </g>
-                {% endwith %}
-            {% endif %}
+            <g data-topology-fault-marker transform="translate({{ industrial.fault_position_x|default:'116'|floatformat:0 }} 0)"{% if topology_status != 'fault' or industrial.fault_distance_km is None %} hidden{% endif %}>
+                <circle cx="0" cy="111" r="14" fill="#FEE2E2" stroke="#DC2626" stroke-width="2"></circle>
+                <path d="M0 97 L0 125 M-8 105 L0 97 L8 105 M-8 119 L0 125 L8 119" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" fill="none"></path>
+                <text x="0" y="86" text-anchor="middle" fill="#DC2626" font-size="10" font-weight="800">FAULT</text>
+            </g>
 
             <g>
                 <rect x="960" y="78" width="110" height="66" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.5"></rect>
@@ -130,6 +104,7 @@
         <span><i class="legend-dot legend-fault"></i> Fault</span>
         <span><i class="legend-dot legend-offline"></i> Offline</span>
         <span><i class="legend-line"></i> Feeder path</span>
+        <span><i class="legend-dot legend-offline"></i> Distance reference</span>
     </div>
 </section>
 {% endwith %}

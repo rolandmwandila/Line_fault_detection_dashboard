@@ -12,24 +12,6 @@
             {% endfor %}
         </select>
     </div>
-    <div class="live-filter-field">
-        <label for="filter-device">Device</label>
-        <select id="filter-device" name="device" data-filter-device>
-            <option value="">All devices</option>
-            {% for device in devices %}
-                <option value="{{ device.id }}" data-feeder="{{ device.feeder_id|default:'' }}" {% if selected_device == device.id|stringformat:'s' %}selected{% endif %}>{{ device.name }} ({{ device.identifier }})</option>
-            {% endfor %}
-        </select>
-    </div>
-    <div class="live-filter-field">
-        <label for="filter-range">Historical range</label>
-        <select id="filter-range" name="range" data-filter-range>
-            <option value="15" {% if selected_range == 15 %}selected{% endif %}>Last 15 minutes</option>
-            <option value="60" {% if selected_range == 60 %}selected{% endif %}>Last 1 hour</option>
-            <option value="360" {% if selected_range == 360 %}selected{% endif %}>Last 6 hours</option>
-            <option value="1440" {% if selected_range == 1440 %}selected{% endif %}>Last 24 hours</option>
-        </select>
-    </div>
     <noscript><button type="submit" class="btn history-search">Apply</button></noscript>
 </form>
 
@@ -113,10 +95,58 @@
     </div>
 </div>
 
+<section class="live-insight-grid" aria-label="Live system insight panels">
+    <div class="live-insight-card">
+        <div class="live-insight-header">
+            <h6>System Status</h6>
+            <span class="live-status-tag" id="system-health-badge">Normal</span>
+        </div>
+        <div class="live-summary-list">
+            <div>
+                <span>Source</span>
+                <strong id="summary-source">{{ latest_reading.device_name|default:'ESP32 Device' }}</strong>
+            </div>
+            <div>
+                <span>Last update</span>
+                <strong data-live-updated-at>{{ latest_reading.timestamp|date:'H:i:s'|default:'--:--:--' }}</strong>
+            </div>
+            <div>
+                <span>Load</span>
+                <strong id="summary-load">{{ latest_reading.system_load|floatformat:1|default:'--' }}%</strong>
+            </div>
+            <div>
+                <span>Power</span>
+                <strong id="summary-power">{{ latest_reading.active_power|floatformat:1|default:'--' }} W</strong>
+            </div>
+            <div>
+                <span>Fault</span>
+                <strong id="summary-fault">{% if latest_reading.fault_status %}{{ latest_reading.fault_type|default:'Detected' }}{% else %}None{% endif %}</strong>
+            </div>
+        </div>
+    </div>
+
+    <div class="live-insight-card">
+        <div class="live-insight-header">
+            <h6>Event Timeline</h6>
+            <span class="live-mini-label">Recent</span>
+        </div>
+        <ul class="event-timeline" id="timeline-events">
+            <li>
+                <span class="event-time">Waiting</span>
+                <div class="event-content">
+                    <strong>No live events</strong>
+                    <small>Awaiting monitoring data</small>
+                </div>
+            </li>
+        </ul>
+    </div>
+</section>
+
 {% endblock %}
 
 {% block scripts %}
 {{ history_json|json_script:"live-history-data" }}
+{{ device_feeder_map|json_script:"live-device-feeder-map" }}
 {{ latest_reading_json|json_script:"latest-reading-data" }}
 <script>
     window.FaultWatch = window.FaultWatch || {};

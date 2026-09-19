@@ -29,11 +29,20 @@ def diagnose_fault(data):
     voltage_min = min(voltages)
     voltage_imbalance = (voltage_max - voltage_min) / voltage_max if voltage_max else 0.0
     max_current = max(currents)
+    active_phases = sum(current >= 30.0 for current in currents)
     load = data.get('system_load', 0.0) or 0.0
     frequency = data.get('frequency', 50.0)
     reported_type = (data.get('fault_type') or '').strip().lower()
 
-    if 'ground' in reported_type:
+    # Prefer the three-phase measurement signature over a stale or generic
+    # device label such as LG. Three active phase currents are an LLL fault;
+    # the ingestion payload does not include neutral current to distinguish
+    # LLL from LLLG, so an explicit LLLG label remains authoritative.
+    if reported_type in {'lllg', 'three-phase-to-ground', 'three phase to ground'}:
+        fault_type = 'LLLG'
+    elif reported_type in {'lll', 'three-phase', 'three phase', 'r-y-b'} or active_phases == 3:
+        fault_type = 'LLL'
+    elif 'ground' in reported_type:
         fault_type = 'Line-to-ground'
     elif 'line-to-line' in reported_type or reported_type in {'ll', 'line to line'}:
         fault_type = 'Line-to-line'
@@ -48,7 +57,12 @@ def diagnose_fault(data):
     else:
         fault_type = 'Electrical anomaly'
 
-    if fault_type == 'Line-to-ground':
+    if fault_type in {'LLL', 'LLLG'}:
+        severity = SensorReading.SEVERITY_CRITICAL
+        cause = 'Three-phase short circuit'
+        root_cause = 'All three phase currents are elevated, consistent with an R-Y-B three-phase fault.'
+        corrective_action = 'Trip and isolate the feeder, inspect all phase conductors and terminations, and verify phase separation before re-energizing.'
+    elif fault_type == 'Line-to-ground':
         severity = SensorReading.SEVERITY_CRITICAL
         cause = 'Insulation breakdown or ground fault'
         root_cause = 'A phase voltage imbalance is consistent with insulation failure or an unintended path to ground.'

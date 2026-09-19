@@ -26,7 +26,10 @@ def _global_summary():
         data = selectors.dashboard_summary()
         summary['system_health'] = data['system_health']
         summary['active_faults'] = data['active_faults']
-        summary['notifications'] = selectors.recent_events(limit=5)
+        summary['notifications'] = [
+            event for event in selectors.recent_events(limit=8)
+            if event['level'] == 'critical'
+        ][:5]
     except Exception:
         # Tables may not exist yet (fresh install before migrate), or the
         # DB may be briefly unavailable — never break page rendering over it.

@@ -130,11 +130,13 @@ def current_fault_readings():
 
 def fault_type_breakdown():
     """Count persisted fault readings for the historical distribution chart."""
-    breakdown = {'lg': 0, 'll': 0, 'lllg': 0}
+    breakdown = {'lg': 0, 'll': 0, 'lll': 0, 'lllg': 0}
     for fault_type in SensorReading.objects.filter(fault_status=True).values_list('fault_type', flat=True):
         normalized = (fault_type or '').strip().lower()
         if 'lllg' in normalized:
             breakdown['lllg'] += 1
+        elif normalized == 'lll' or 'three-phase' in normalized or 'three phase' in normalized:
+            breakdown['lll'] += 1
         elif 'llg' in normalized or 'ground' in normalized or 'lg' in normalized:
             breakdown['lg'] += 1
         elif 'll' in normalized or 'line' in normalized:
@@ -154,7 +156,9 @@ def dashboard_summary():
     active_faults = len(active_fault_readings)
     faults_today = SensorReading.objects.filter(timestamp__date=today, fault_status=True).count()
 
-    online_devices, offline_devices = device_status_counts()
+    controller = Device.objects.filter(identifier='esp32-01', is_active=True).first()
+    online_devices = int(bool(controller and controller.is_online))
+    offline_devices = int(bool(controller)) - online_devices
     active_feeders, total_feeders = feeder_status_counts()
 
     window_qs = SensorReading.objects.filter(timestamp__gte=last_24h)

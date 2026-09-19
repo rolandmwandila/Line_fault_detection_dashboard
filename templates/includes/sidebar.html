@@ -1,7 +1,7 @@
 <aside class="app-sidebar" data-sidebar>
     <div class="sidebar-brand">
-        <div class="brand-icon" aria-hidden="true">⚡</div>
-        <div class="brand-copy"><h2>FaultWatch</h2><p>Distribution Line Monitoring</p></div>
+        <div class="brand-icon" aria-hidden="true" style="font-weight: bold;">FW</div>
+        <div class="brand-copy"><h2>Fault<span style="color: goldenrod ;">Watch</span></h2><p>Distribution Line Monitoring</p></div>
     </div>
     <nav class="sidebar-nav" aria-label="Primary navigation">
         <span class="nav-group-label">Monitoring</span>
@@ -13,7 +13,6 @@
         <a class="sidebar-link{% if request.resolver_match.url_name == 'fault_history' or request.resolver_match.url_name == 'fault_detail' %} active{% endif %}" href="{% url 'monitoring:fault_history' %}"><i class="bi bi-clock-history"></i><span>Fault History</span></a>
         <a class="sidebar-link{% if request.resolver_match.url_name == 'reports' %} active{% endif %}" href="{% url 'monitoring:reports' %}"><i class="bi bi-file-earmark-bar-graph"></i><span>Reports</span></a>
         <a class="sidebar-link{% if request.resolver_match.url_name == 'devices' %} active{% endif %}" href="{% url 'monitoring:devices' %}"><i class="bi bi-cpu"></i><span>Devices</span></a>
-        <a class="sidebar-link{% if request.resolver_match.url_name == 'settings' %} active{% endif %}" href="{% url 'monitoring:settings' %}"><i class="bi bi-gear"></i><span>Settings</span></a>
     </nav>
     <div class="sidebar-status" data-esp32-sidebar><span class="status-dot status-online"></span><div class="brand-copy"><div class="status-title">ESP32 gateway</div><div class="status-value" data-esp32-status>Connected</div></div></div>
 </aside>

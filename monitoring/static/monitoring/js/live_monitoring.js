@@ -13,38 +13,11 @@ document.addEventListener('DOMContentLoaded', () => {
      * ------------------------------------------------------------------- */
     const filterForm = document.querySelector('[data-live-filter-form]');
     const feederSelect = document.querySelector('[data-filter-feeder]');
-    const deviceSelect = document.querySelector('[data-filter-device]');
-    const rangeSelect = document.querySelector('[data-filter-range]');
+    const deviceFeederMap = JSON.parse(document.getElementById('live-device-feeder-map')?.textContent || '{}');
 
-    function narrowDevicesToFeeder() {
-        if (!deviceSelect) return;
-        const feederId = feederSelect ? feederSelect.value : '';
-        Array.from(deviceSelect.options).forEach(opt => {
-            if (!opt.value) return; // "All devices"
-            const belongs = !feederId || opt.dataset.feeder === feederId;
-            opt.hidden = !belongs;
-        });
-        if (feederId && deviceSelect.selectedOptions[0]?.hidden) {
-            deviceSelect.value = '';
-        }
-    }
-    narrowDevicesToFeeder();
-
-    [feederSelect, deviceSelect, rangeSelect].forEach(select => {
-        select?.addEventListener('change', () => {
-            if (select === feederSelect) narrowDevicesToFeeder();
-            filterForm?.submit();
-        });
-    });
+    feederSelect?.addEventListener('change', () => filterForm?.submit());
 
     // Build a device -> feeder lookup for client-side WS filtering.
-    const deviceFeederMap = {};
-    if (deviceSelect) {
-        Array.from(deviceSelect.options).forEach(opt => {
-            if (opt.value) deviceFeederMap[opt.value] = opt.dataset.feeder || '';
-        });
-    }
-
     function readingMatchesFilter(reading) {
         if (bootstrap.selectedDevice) {
             return String(reading.device) === String(bootstrap.selectedDevice);
@@ -177,6 +150,68 @@ document.addEventListener('DOMContentLoaded', () => {
             if (el) el.textContent = text;
         });
 
+        const summarySourceEl = document.getElementById('summary-source');
+        if (summarySourceEl) {
+            summarySourceEl.textContent = reading.device_name || reading.device_identifier || 'ESP32 Device';
+        }
+
+        const summaryLoadEl = document.getElementById('summary-load');
+        if (summaryLoadEl) {
+            summaryLoadEl.textContent = `${Number(reading.system_load || 0).toFixed(1)}%`;
+        }
+
+        const summaryPowerEl = document.getElementById('summary-power');
+        if (summaryPowerEl) {
+            summaryPowerEl.textContent = `${Number(reading.active_power || 0).toFixed(1)} W`;
+        }
+
+        const summaryFaultEl = document.getElementById('summary-fault');
+        if (summaryFaultEl) {
+            summaryFaultEl.textContent = reading.fault_status ? (reading.fault_type || 'Detected') : 'None';
+        }
+
+        const statusBadge = document.getElementById('system-health-badge');
+        if (statusBadge) {
+            let status = 'Normal';
+            let cssClass = '';
+            if (reading.fault_status) {
+                status = 'Fault';
+                cssClass = 'is-danger';
+            } else if ((reading.system_load || 0) > 80 || (reading.frequency || 0) < 49 || (reading.frequency || 0) > 51) {
+                status = 'Warning';
+                cssClass = 'is-warning';
+            }
+            statusBadge.textContent = status;
+            statusBadge.classList.remove('is-warning', 'is-danger');
+            if (cssClass) statusBadge.classList.add(cssClass);
+        }
+
+        const timelineEl = document.getElementById('timeline-events');
+        if (timelineEl) {
+            const timeText = lastUpdateAt ? new Date(reading.timestamp || lastUpdateAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Now';
+            const eventTitle = reading.fault_status ? (reading.fault_type || 'Fault detected') : 'Normal monitoring';
+            const eventDetail = reading.fault_status
+                ? `${reading.fault_location || 'System'} · ${Number(reading.fault_distance || 0).toFixed(2)} km`
+                : `Load ${Number(reading.system_load || 0).toFixed(1)}% · Power ${Number(reading.active_power || 0).toFixed(1)} W`;
+
+            timelineEl.innerHTML = `
+                <li>
+                    <span class="event-time">${escapeHtml(timeText)}</span>
+                    <div class="event-content">
+                        <strong>${escapeHtml(eventTitle)}</strong>
+                        <small>${escapeHtml(eventDetail)}</small>
+                    </div>
+                </li>
+                <li>
+                    <span class="event-time">Status</span>
+                    <div class="event-content">
+                        <strong>${reading.fault_status ? 'Fault active' : 'System stable'}</strong>
+                        <small>${reading.fault_status ? 'Alarm is currently engaged' : 'All monitored channels are within range'}</small>
+                    </div>
+                </li>
+            `;
+        }
+
         // All nine gauges, driven from the live reading.
         if (gaugeRegistry['voltage-r']) setGaugeValue(gaugeRegistry['voltage-r'], reading.phase_r_voltage);
         if (gaugeRegistry['voltage-y']) setGaugeValue(gaugeRegistry['voltage-y'], reading.phase_y_voltage);
@@ -192,7 +227,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         lastUpdateAt = new Date(reading.timestamp);
         const updatedAtEl = document.querySelector('[data-live-updated-at]');
-        if (updatedAtEl) updatedAtEl.textContent = `Last update: ${lastUpdateAt.toLocaleTimeString()}`;
+        if (updatedAtEl) updatedAtEl.textContent = lastUpdateAt.toLocaleTimeString();
 
         // Reflect device status in the footer status bar.
         const deviceStatusEl = document.querySelector('.js-device-status');
@@ -246,31 +281,32 @@ document.addEventListener('DOMContentLoaded', () => {
             deviceStatusEl.classList.add('healthy');
         }
     }, 5000);
-    /* ---------------------------------------------------------------------
-     * WebSocket live feed, filtered client-side by the selected feeder/device
-     * ------------------------------------------------------------------- */
-    const wsUrl = (window.FaultWatch && window.FaultWatch.wsUrl) ? window.FaultWatch.wsUrl() : `ws://${window.location.host}/ws/live/`;
-    const socket = new WebSocket(wsUrl);
-
     if (bootstrap.latestReading) {
         updateLiveFields(bootstrap.latestReading);
     }
 
-    socket.onmessage = event => {
-        let payload;
-        try {
-            payload = JSON.parse(event.data);
-        } catch (err) {
-            console.error('Invalid WS payload', err);
-            return;
-        }
-        if (payload.type === 'new_reading' && readingMatchesFilter(payload.reading)) {
-            pushReading(payload.reading);
-            updateLiveFields(payload.reading);
-        }
-    };
-    socket.onclose = () => console.warn('Live monitoring websocket closed.');
-    socket.onerror = err => console.error('Live monitoring websocket error', err);
+    let lastReadingId = bootstrap.latestReading?.id || null;
+    const snapshotUrl = window.FaultWatch?.config?.urls?.liveSnapshotApi || '/api/live/snapshot/';
+    function pollLiveSnapshot() {
+        const params = new URLSearchParams();
+        if (bootstrap.selectedFeeder) params.set('feeder', bootstrap.selectedFeeder);
+        if (bootstrap.selectedDevice) params.set('device', bootstrap.selectedDevice);
+        const query = params.toString();
+        fetch(query ? `${snapshotUrl}?${query}` : snapshotUrl)
+            .then(response => response.json())
+            .then(payload => {
+                const reading = payload.reading;
+                if (!reading || !readingMatchesFilter(reading) || reading.id === lastReadingId) return;
+                lastReadingId = reading.id;
+                pushReading(reading);
+                updateLiveFields(reading);
+            })
+            .catch(err => console.error('Live snapshot refresh failed', err));
+    }
+    // FaultWatch now uses HTTP polling only. MQTT delivers ESP32 telemetry to
+    // Django, and this page reads the latest value from the existing REST API.
+    pollLiveSnapshot();
+    setInterval(pollLiveSnapshot, 3000);
 
     // Seed the freshness indicator from the server-rendered latest reading.
     const initialTimestampEl = document.querySelector('[data-live-updated-at]');
