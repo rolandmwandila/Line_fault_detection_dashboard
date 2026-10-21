@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 from django.utils import timezone
 
@@ -110,3 +112,31 @@ class SensorReading(models.Model):
     def fault_id(self):
         """Human-readable fault identifier used throughout the UI/exports."""
         return f'FLT-{self.id:05d}'
+
+
+class RelayResetCommand(models.Model):
+    """An auditable dashboard request and the ESP32 acknowledgement for it."""
+
+    STATUS_PENDING = 'pending'
+    STATUS_ACCEPTED = 'accepted'
+    STATUS_EXECUTED = 'executed'
+    STATUS_REJECTED = 'rejected'
+    STATUS_OFFLINE = 'offline'
+    STATUS_TIMEOUT = 'timeout'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'), (STATUS_ACCEPTED, 'Accepted'),
+        (STATUS_EXECUTED, 'Executed'), (STATUS_REJECTED, 'Rejected'),
+        (STATUS_OFFLINE, 'Offline'), (STATUS_TIMEOUT, 'Timed out'),
+    ]
+
+    command_id = models.UUIDField(default=uuid.uuid4, unique=True)
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='relay_reset_commands')
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    result_code = models.CharField(max_length=80, blank=True)
+    detail = models.CharField(max_length=255, blank=True)
+    relay_state = models.CharField(max_length=32, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']

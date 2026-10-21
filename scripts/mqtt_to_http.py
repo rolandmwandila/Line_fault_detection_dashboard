@@ -74,12 +74,22 @@ def post_reading(url, payload):
         return response.status, body
 
 
+def post_acknowledgement(url, payload):
+    request = urllib.request.Request(
+        url, data=json.dumps(payload).encode('utf-8'),
+        headers={'Content-Type': 'application/json'}, method='POST',
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return response.status, response.read().decode('utf-8', errors='replace')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--broker', default='127.0.0.1', help='MQTT broker IP/hostname')
     parser.add_argument('--port', type=int, default=1883, help='MQTT broker port')
     parser.add_argument('--topic', default='faultwatch/+/telemetry', help='MQTT topic/filter')
     parser.add_argument('--api-url', default='http://127.0.0.1:8000/api/readings/', help='Django telemetry endpoint')
+    parser.add_argument('--ack-api-url', default='http://127.0.0.1:8000/api/relay-reset-acknowledgements/', help='Django command acknowledgement endpoint')
     parser.add_argument('--client-id', default='faultwatch-dashboard-bridge', help='MQTT client ID')
     parser.add_argument('--reconnect-delay', type=float, default=3.0)
     args = parser.parse_args()
@@ -103,9 +113,9 @@ def main():
             print(f'MQTT: connection failed: {reason_code}')
             return
         print(f'MQTT: CONNECTED to {args.broker}:{args.port}')
-        result, mid = client.subscribe(args.topic, qos=0)
+        result, mid = client.subscribe([(args.topic, 0), ('faultwatch/+/ack', 1)])
         if result == mqtt.MQTT_ERR_SUCCESS:
-            print(f'MQTT: subscribed to {args.topic}')
+            print(f'MQTT: subscribed to {args.topic} and faultwatch/+/ack')
         else:
             print(f'MQTT: subscribe failed: {mqtt.error_string(result)}')
 
@@ -116,6 +126,13 @@ def main():
         try:
             raw = message.payload.decode('utf-8')
             data = json.loads(raw)
+            if message.topic.endswith('/ack'):
+                required = ('command_id', 'status', 'result_code')
+                if not all(data.get(key) for key in required):
+                    raise ValueError('acknowledgement is missing required fields')
+                ack_status, _body = post_acknowledgement(args.ack_api_url, data)
+                print(f"ACK: {message.topic} -> HTTP {ack_status} | {data['command_id']} | {data['status']}")
+                return
             payload = normalize_payload(data)
             status, _body = post_reading(args.api_url, payload)
             print(

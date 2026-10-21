@@ -22,4 +22,7 @@ urlpatterns = [
     path('api/live/snapshot/', views.LiveSnapshotAPIView.as_view(), name='api_live_snapshot'),
     path('api/devices/', views.DevicesAPIView.as_view(), name='api_devices'),
     path('api/network-info/', views.NetworkInfoAPIView.as_view(), name='api_network_info'),
+    path('api/devices/<str:identifier>/reset-relay/', views.RelayResetCommandAPIView.as_view(), name='api_relay_reset'),
+    path('api/relay-reset-commands/<uuid:command_id>/', views.RelayResetCommandDetailAPIView.as_view(), name='api_relay_reset_detail'),
+    path('api/relay-reset-acknowledgements/', views.RelayResetAcknowledgementAPIView.as_view(), name='api_relay_reset_ack'),
 ]

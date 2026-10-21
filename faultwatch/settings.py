@@ -133,3 +133,9 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# MQTT command transport.  These defaults match the existing local broker and
+# can be overridden when the dashboard is deployed on the LAN.
+FAULTWATCH_MQTT_HOST = os.environ.get('FAULTWATCH_MQTT_HOST', '127.0.0.1')
+FAULTWATCH_MQTT_PORT = int(os.environ.get('FAULTWATCH_MQTT_PORT', '1883'))
+FAULTWATCH_COMMAND_TIMEOUT_SECONDS = int(os.environ.get('FAULTWATCH_COMMAND_TIMEOUT_SECONDS', '15'))

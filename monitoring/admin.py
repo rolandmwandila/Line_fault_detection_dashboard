@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import Device, Feeder, SensorReading
+from .models import Device, Feeder, RelayResetCommand, SensorReading
+
+
+@admin.register(RelayResetCommand)
+class RelayResetCommandAdmin(admin.ModelAdmin):
+    list_display = ('command_id', 'device', 'status', 'result_code', 'relay_state', 'created_at', 'acknowledged_at')
+    list_filter = ('status', 'device')
+    search_fields = ('command_id', 'result_code', 'detail')
 
 
 @admin.register(Feeder)

@@ -11,68 +11,67 @@ document.addEventListener('DOMContentLoaded', () => {
         loadTrend: [], frequencyTrend: [], voltageTrend: [], energyTrend: [],
         severityBreakdown: { critical: 0, major: 0, minor: 0 },
     };
+    let waveformChart = null;
+    let loadTrendDashboardChart = null;
+    window.FaultWatch.waveformChart = null;
 
-    // Main "Load & Energy Trend" chart — dual area (load %) + energy line.
-    const loadTrendCanvas = document.getElementById('load-trend-chart');
-    let loadTrendChart = null;
-    if (loadTrendCanvas) {
-        loadTrendChart = new Chart(loadTrendCanvas, {
-            type: 'line',
-            data: {
-                labels: bootstrap.loadTrend.map((_, i) => i + 1),
-                datasets: [
-                    {
-                        label: 'System Load (%)',
-                        data: bootstrap.loadTrend,
-                        borderColor: '#16a34a',
-                        backgroundColor: 'rgba(22, 163, 74, 0.12)',
-                        tension: 0.3,
-                        fill: true,
-                        yAxisID: 'y',
-                    },
-                    {
-                        label: 'Energy (kWh)',
-                        data: bootstrap.energyTrend,
-                        borderColor: '#0d3b2c',
-                        backgroundColor: 'rgba(13, 59, 44, 0.06)',
-                        tension: 0.3,
-                        fill: true,
-                        borderDash: [4, 3],
-                        yAxisID: 'y1',
-                    },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                animation: { duration: 300 },
-                plugins: { legend: { display: true, position: 'top', labels: { usePointStyle: true, boxWidth: 8 } } },
-                scales: {
-                    x: {
-                        min: 0,
-                        max: Math.max(bootstrap.loadTrend.length - 1, 10),
-                        ticks: { stepSize: 1 },
-                        grid: { color: 'rgba(0,0,0,0.04)' },
-                    },
-                    y: {
-                        min: 0,
-                        max: 100,
-                        beginAtZero: true,
-                        grid: { color: 'rgba(0,0,0,0.05)' },
-                        ticks: { callback: v => v + '%', stepSize: 20 },
-                    },
-                    y1: {
-                        min: 0,
-                        max: 100,
-                        beginAtZero: true,
-                        position: 'right',
-                        grid: { drawOnChartArea: false },
-                        ticks: { callback: v => v + 'kWh', stepSize: 20 },
-                    },
-                },
-            },
+    const resetPanel = document.querySelector('[data-reset-panel]');
+    const resetButton = document.querySelector('[data-reset-relay]');
+    const resetStatus = document.querySelector('[data-reset-status]');
+    const checkResetButton = document.querySelector('[data-check-reset]');
+    let resetPollTimer = null;
+    let lastResetCommandUrl = null;
+    const csrfToken = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || [])[1];
+    const setResetStatus = command => {
+        if (!resetStatus) return;
+        const text = command.status === 'timeout'
+            ? 'Outcome unconfirmed. Check this command before submitting another reset.'
+            : (command.detail || command.result_code || command.status);
+        const diagnostic = [command.command_id && `Command ${command.command_id}`, command.created_at && new Date(command.created_at).toLocaleString()].filter(Boolean).join(' · ');
+        resetStatus.textContent = `${command.status}: ${text}${command.relay_state ? ` Relay state: ${command.relay_state}.` : ''}${diagnostic ? ` ${diagnostic}.` : ''}`;
+        resetStatus.className = `relay-reset-status is-${command.status}`;
+        if (checkResetButton) checkResetButton.hidden = !['timeout', 'unknown'].includes(command.status);
+    };
+    const pollResetCommand = url => {
+        if (resetPollTimer) clearTimeout(resetPollTimer);
+        fetch(url, { cache: 'no-store' })
+            .then(response => response.json())
+            .then(data => {
+                setResetStatus(data);
+                if (['pending', 'accepted'].includes(data.status)) resetPollTimer = setTimeout(() => pollResetCommand(url), 1000);
+                else if (data.status === 'timeout') { if (resetButton) resetButton.disabled = true; }
+                else if (resetButton) resetButton.disabled = false;
+            })
+            .catch(() => { if (resetStatus) resetStatus.textContent = 'Unable to retrieve the command result.'; if (resetButton) resetButton.disabled = false; });
+    };
+    if (resetButton && resetPanel) {
+        resetButton.addEventListener('click', () => {
+            const commandId = window.crypto && crypto.randomUUID ? crypto.randomUUID() : null;
+            resetButton.disabled = true;
+            if (resetStatus) resetStatus.textContent = 'Sending reset command…';
+            fetch(resetPanel.dataset.resetUrl, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() || '' },
+                body: JSON.stringify(commandId ? { command_id: commandId } : {}),
+            })
+                .then(response => response.json())
+                .then(data => {
+                    setResetStatus(data);
+                    if (data.command_id) lastResetCommandUrl = `/api/relay-reset-commands/${data.command_id}/`;
+                    if (data.command_id && ['pending', 'accepted'].includes(data.status)) pollResetCommand(lastResetCommandUrl);
+                    else if (data.status === 'timeout' || data.status === 'pending' || data.status === 'accepted') resetButton.disabled = true;
+                    else resetButton.disabled = false;
+                })
+                .catch(() => { if (resetStatus) resetStatus.textContent = 'The reset command could not be sent.'; resetButton.disabled = false; });
+        });
+        if (checkResetButton) checkResetButton.addEventListener('click', () => {
+            if (lastResetCommandUrl) pollResetCommand(lastResetCommandUrl);
         });
     }
+
+    // The lower dashboard load trend is rendered in dashboard.html.
+    // This shell script only maintains it when the canvas is present.
+    // Chart instances are created once by the dashboard template.
 
     // Fault severity donut chart.
     const faultDonutCanvas = document.getElementById('fault-donut-chart');
@@ -256,8 +255,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     setText('[data-kpi="latest_timestamp"]', new Date(data.latest_timestamp).toLocaleTimeString());
                 }
                 if (data.latest) {
-                    setText('[data-kpi-text="current_load"]', Number(data.latest.system_load || 0).toFixed(1));
-                    setText('[data-kpi-text="active_power"]', Number(data.latest.active_power || 0).toFixed(1));
+                    setText('[data-kpi-text="current_load"]', data.latest.system_load == null ? '--' : Number(data.latest.system_load).toFixed(1));
+                    setText('[data-kpi-text="active_power"]', data.latest.active_power == null ? '--' : Number(data.latest.active_power).toFixed(1));
+                    bootstrap.latest = data.latest;
                 }
                 const activeFault = data.active_fault_details && data.active_fault_details[0];
                 setText(
@@ -304,17 +304,37 @@ document.addEventListener('DOMContentLoaded', () => {
                         setPhase('voltage', 1);
                         setPhase('current', 1);
                         setPhase('power', 2);
+                        const loadEl = document.querySelector(`[data-phase="${phase}-load"]`);
+                        if (loadEl) loadEl.textContent = '--';
                     });
                 }
 
-                if (loadTrendChart) {
-                    loadTrendChart.data.labels = data.load_trend.map((_, i) => i + 1);
-                    loadTrendChart.data.datasets[0].data = data.load_trend;
-                    loadTrendChart.data.datasets[1].data = data.energy_trend;
-                    // Keep a controlled, stable X window even as new samples arrive.
-                    loadTrendChart.options.scales.x.max = Math.max(data.load_trend.length - 1, 10);
-                    loadTrendChart.update('none');
+                const faultTotal = Object.values(data.fault_type_breakdown || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+                ['lg', 'll', 'lll'].forEach(type => {
+                    const count = Number((data.fault_type_breakdown || {})[type] || 0);
+                    const percent = document.querySelector(`[data-fault-pct="${type}"]`);
+                    if (percent) percent.textContent = faultTotal ? `${(count * 100 / faultTotal).toFixed(1)}%` : '0%';
+                });
+
+                const phaseTrend = data.voltage_trend;
+                waveformChart = window.FaultWatch.waveformChart;
+                if (waveformChart && phaseTrend) {
+                    const phases = ['r', 'y', 'b'];
+                    const currentMode = window.FaultWatch.waveformMode === 'current';
+                    const trend = currentMode ? data.current_trend : phaseTrend;
+                    phases.forEach((phase, index) => {
+                        const values = Array.isArray(trend[phase]) ? trend[phase] : [];
+                        const rms = values.length ? Number(values[values.length - 1]) : null;
+                        if (Number.isFinite(rms)) waveformChart.data.datasets[index].data = Array.from({ length: 73 }, (_, point) => rms * Math.sqrt(2) * Math.sin((point * 5 + [0, 120, 240][index]) * Math.PI / 180) / (currentMode ? 1000 : 1));
+                    });
+                    waveformChart.update('none');
                 }
+                if (loadTrendDashboardChart && Array.isArray(data.load_trend)) {
+                    loadTrendDashboardChart.data.labels = data.load_trend.map((_, index) => index + 1);
+                    loadTrendDashboardChart.data.datasets[0].data = data.load_trend;
+                    loadTrendDashboardChart.update('none');
+                }
+                if (window.FaultWatch.initDashboardSatelliteMap) window.FaultWatch.refreshDashboardMap?.(data.latest);
 
                 if (data.severity_breakdown) {
                     renderFaultSeverity(

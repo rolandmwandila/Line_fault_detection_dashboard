@@ -4,3 +4,4 @@ djangorestframework
 reportlab
 psycopg2-binary
 pyserial
+paho-mqtt

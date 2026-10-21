@@ -55,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildGauge(container) {
         const min = parseFloat(container.dataset.gaugeMin);
         const max = parseFloat(container.dataset.gaugeMax);
-        const initial = parseFloat(container.dataset.gaugeValue) || min;
+        const initial = parseFloat(container.dataset.gaugeValue);
         const cx = 70, cy = 78, r = 58;
         const arcLength = Math.PI * r; // semicircle length
 
@@ -89,7 +89,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const gauge = { fgPath, arcLength, min, max, readingLabel, unit: container.dataset.gauge };
         gaugeRegistry[container.dataset.gauge] = gauge;
-        setGaugeValue(gauge, toDisplayedGaugeValue(gauge, initial));
+        if (Number.isFinite(initial)) setGaugeValue(gauge, toDisplayedGaugeValue(gauge, initial));
+        else readingLabel.textContent = '--';
     }
 
     function gaugeColor(fraction) {
@@ -113,10 +114,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-gauge]').forEach(buildGauge);
 
     /* Historical system-load values seed the live average-load gauge. */
-    const liveLoadSeries = []; // used to recompute the "Avg Load" gauge live
+    const liveLoadSeries = [];
 
     bootstrap.history.forEach(point => {
-        liveLoadSeries.push(point.system_load);
+        if (Number.isFinite(Number(point.system_load))) liveLoadSeries.push(Number(point.system_load));
     });
     const MAX_POINTS = 40;
     function trimSeries() {
@@ -125,12 +126,12 @@ document.addEventListener('DOMContentLoaded', () => {
     trimSeries();
 
     function averageLoad() {
-        if (!liveLoadSeries.length) return 0;
+        if (!liveLoadSeries.length) return null;
         return liveLoadSeries.reduce((sum, v) => sum + v, 0) / liveLoadSeries.length;
     }
 
     function pushReading(reading) {
-        liveLoadSeries.push(reading.system_load);
+        if (Number.isFinite(Number(reading.system_load))) liveLoadSeries.push(Number(reading.system_load));
         trimSeries();
     }
 
@@ -139,11 +140,58 @@ document.addEventListener('DOMContentLoaded', () => {
      * ------------------------------------------------------------------- */
     let lastUpdateAt = null;
 
+    const timelineReadings = [...(bootstrap.recentEvents || [])];
+    const MAX_TIMELINE = 8;
+    let lastTransportLatency = null;
+
+    function renderTimeline() {
+        const timelineEl = document.getElementById('timeline-events');
+        if (!timelineEl) return;
+        if (!timelineReadings.length) {
+            timelineEl.innerHTML = '<li class="timeline-empty">No recorded telemetry events for this source.</li>';
+            return;
+        }
+        timelineEl.innerHTML = timelineReadings.slice(0, MAX_TIMELINE).map(item => {
+            const date = new Date(item.timestamp);
+            const fault = Boolean(item.fault_status);
+            const title = fault ? (item.fault_type || 'Electrical fault') : 'Normal measurement';
+            const detail = fault
+                ? [item.fault_location || 'Fault detected', item.fault_distance != null ? `${Number(item.fault_distance).toFixed(2)} km` : ''].filter(Boolean).join(' · ')
+                : `R ${Number(item.phase_r_voltage).toFixed(1)} V · Y ${Number(item.phase_y_voltage).toFixed(1)} V · B ${Number(item.phase_b_voltage).toFixed(1)} V · Load ${Number(item.system_load).toFixed(1)}%`;
+            return `<li class="timeline-row ${fault ? 'is-fault' : 'is-normal'}" data-reading-id="${escapeHtml(item.id)}"><span class="timeline-marker"></span><time class="event-time">${escapeHtml(date.toLocaleTimeString())}<small>${escapeHtml(date.toLocaleDateString())}</small></time><div class="event-content"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small></div><span class="event-pill ${fault ? 'is-fault' : 'is-normal'}">${fault ? 'FAULT' : 'NORMAL'}</span></li>`;
+        }).join('');
+        const first = timelineReadings[0];
+        const setText = (selector, value) => { const el = document.querySelector(selector); if (el) el.textContent = value; };
+        setText('[data-latest-event-time]', new Date(first.timestamp).toLocaleTimeString());
+        setText('[data-latest-event-title]', first.fault_status ? (first.fault_type || 'Electrical fault') : 'Normal measurement');
+        setText('[data-latest-event-detail]', first.fault_status
+            ? `${first.fault_location || 'Fault detected'}${first.fault_distance == null ? '' : ` · ${Number(first.fault_distance).toFixed(2)} km`}`
+            : `Voltage and current measurement received from ${first.device_name || first.device_identifier || 'monitoring device'}.`);
+        const pill = document.querySelector('[data-latest-event-pill]');
+        if (pill) { pill.textContent = first.fault_status ? 'FAULT' : 'MEASUREMENT'; pill.className = `event-pill ${first.fault_status ? 'is-fault' : 'is-normal'}`; }
+    }
+
+    function setDeviceState(online) {
+        bootstrap.deviceOnline = Boolean(online);
+        const device = document.getElementById('live-device-state');
+        if (device) { device.textContent = online ? 'Online' : 'Disconnected'; device.className = `live-inline-status ${online ? 'is-online' : 'is-offline'}`; }
+        const footer = document.querySelector('[data-esp32-footer] [data-esp32-status]');
+        if (footer) { footer.textContent = online ? 'Connected' : 'Disconnected'; footer.classList.toggle('healthy', online); }
+    }
+
+    function setUnavailableState() {
+        const message = document.getElementById('live-alarm');
+        const badge = document.getElementById('system-health-badge');
+        if (message) { message.className = 'live-alarm-message is-warning'; message.textContent = bootstrap.deviceOnline ? 'Telemetry is stale. Current alarm state unavailable.' : 'Monitoring device disconnected. Current alarm state unavailable.'; }
+        if (badge) { badge.textContent = bootstrap.deviceOnline ? 'Stale telemetry' : 'Offline'; badge.className = 'live-status-tag is-warning'; }
+        document.querySelector('[data-alarm-card]')?.classList.add('is-stale');
+    }
+
     function updateLiveFields(reading) {
         const fields = {
-            'live-power': reading.active_power.toFixed(1),
-            'live-energy': (reading.energy_kwh ?? 0).toFixed(3),
-            'live-pf': reading.power_factor.toFixed(2),
+            'live-power': Number.isFinite(Number(reading.active_power)) ? Number(reading.active_power).toFixed(1) : '--',
+            'live-energy': Number.isFinite(Number(reading.energy_kwh)) ? Number(reading.energy_kwh).toFixed(3) : '--',
+            'live-frequency': Number.isFinite(Number(reading.frequency)) ? Number(reading.frequency).toFixed(2) : '--',
         };
         Object.entries(fields).forEach(([id, text]) => {
             const el = document.getElementById(id);
@@ -157,17 +205,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const summaryLoadEl = document.getElementById('summary-load');
         if (summaryLoadEl) {
-            summaryLoadEl.textContent = `${Number(reading.system_load || 0).toFixed(1)}%`;
+            summaryLoadEl.textContent = Number.isFinite(Number(reading.system_load)) ? `${Number(reading.system_load).toFixed(1)}%` : '--';
         }
 
         const summaryPowerEl = document.getElementById('summary-power');
         if (summaryPowerEl) {
-            summaryPowerEl.textContent = `${Number(reading.active_power || 0).toFixed(1)} W`;
+            summaryPowerEl.textContent = Number.isFinite(Number(reading.active_power)) ? `${Number(reading.active_power).toFixed(1)} W` : '--';
         }
 
         const summaryFaultEl = document.getElementById('summary-fault');
         if (summaryFaultEl) {
-            summaryFaultEl.textContent = reading.fault_status ? (reading.fault_type || 'Detected') : 'None';
+            summaryFaultEl.textContent = reading.fault_status ? (reading.fault_type || 'Detected') : bootstrap.deviceOnline ? 'None' : 'Unavailable';
         }
 
         const statusBadge = document.getElementById('system-health-badge');
@@ -177,6 +225,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (reading.fault_status) {
                 status = 'Fault';
                 cssClass = 'is-danger';
+            } else if (!bootstrap.deviceOnline || Date.now() - new Date(reading.timestamp).getTime() > 120000) {
+                status = bootstrap.deviceOnline ? 'Stale telemetry' : 'Offline';
+                cssClass = 'is-warning';
             } else if ((reading.system_load || 0) > 80 || (reading.frequency || 0) < 49 || (reading.frequency || 0) > 51) {
                 status = 'Warning';
                 cssClass = 'is-warning';
@@ -185,64 +236,32 @@ document.addEventListener('DOMContentLoaded', () => {
             statusBadge.classList.remove('is-warning', 'is-danger');
             if (cssClass) statusBadge.classList.add(cssClass);
         }
-
-        const timelineEl = document.getElementById('timeline-events');
-        if (timelineEl) {
-            const timeText = lastUpdateAt ? new Date(reading.timestamp || lastUpdateAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Now';
-            const eventTitle = reading.fault_status ? (reading.fault_type || 'Fault detected') : 'Normal monitoring';
-            const eventDetail = reading.fault_status
-                ? `${reading.fault_location || 'System'} · ${Number(reading.fault_distance || 0).toFixed(2)} km`
-                : `Load ${Number(reading.system_load || 0).toFixed(1)}% · Power ${Number(reading.active_power || 0).toFixed(1)} W`;
-
-            timelineEl.innerHTML = `
-                <li>
-                    <span class="event-time">${escapeHtml(timeText)}</span>
-                    <div class="event-content">
-                        <strong>${escapeHtml(eventTitle)}</strong>
-                        <small>${escapeHtml(eventDetail)}</small>
-                    </div>
-                </li>
-                <li>
-                    <span class="event-time">Status</span>
-                    <div class="event-content">
-                        <strong>${reading.fault_status ? 'Fault active' : 'System stable'}</strong>
-                        <small>${reading.fault_status ? 'Alarm is currently engaged' : 'All monitored channels are within range'}</small>
-                    </div>
-                </li>
-            `;
-        }
-
-        // All nine gauges, driven from the live reading.
-        if (gaugeRegistry['voltage-r']) setGaugeValue(gaugeRegistry['voltage-r'], reading.phase_r_voltage);
-        if (gaugeRegistry['voltage-y']) setGaugeValue(gaugeRegistry['voltage-y'], reading.phase_y_voltage);
-        if (gaugeRegistry['voltage-b']) setGaugeValue(gaugeRegistry['voltage-b'], reading.phase_b_voltage);
-        if (gaugeRegistry['current-r']) setGaugeValue(gaugeRegistry['current-r'], toDisplayedGaugeValue(gaugeRegistry['current-r'], reading.phase_r_current));
-        if (gaugeRegistry['current-y']) setGaugeValue(gaugeRegistry['current-y'], toDisplayedGaugeValue(gaugeRegistry['current-y'], reading.phase_y_current));
-        if (gaugeRegistry['current-b']) setGaugeValue(gaugeRegistry['current-b'], toDisplayedGaugeValue(gaugeRegistry['current-b'], reading.phase_b_current));
-        if (gaugeRegistry.frequency) setGaugeValue(gaugeRegistry.frequency, reading.frequency);
-        if (gaugeRegistry['total-load']) setGaugeValue(gaugeRegistry['total-load'], reading.system_load);
-        if (gaugeRegistry['avg-load']) setGaugeValue(gaugeRegistry['avg-load'], averageLoad());
+        // Refresh the nine three-phase/load gauges from measured values.
+        [['voltage-r', 'phase_r_voltage'], ['voltage-y', 'phase_y_voltage'], ['voltage-b', 'phase_b_voltage']].forEach(([gauge, key]) => { if (gaugeRegistry[gauge] && Number.isFinite(Number(reading[key]))) setGaugeValue(gaugeRegistry[gauge], Number(reading[key])); });
+        [['current-r', 'phase_r_current'], ['current-y', 'phase_y_current'], ['current-b', 'phase_b_current']].forEach(([gauge, key]) => { if (gaugeRegistry[gauge] && Number.isFinite(Number(reading[key]))) setGaugeValue(gaugeRegistry[gauge], toDisplayedGaugeValue(gaugeRegistry[gauge], Number(reading[key]))); });
+        if (gaugeRegistry['total-load'] && Number.isFinite(Number(reading.system_load))) setGaugeValue(gaugeRegistry['total-load'], Number(reading.system_load));
+        if (gaugeRegistry['avg-load'] && Number.isFinite(averageLoad())) setGaugeValue(gaugeRegistry['avg-load'], averageLoad());
 
         renderAlarm(reading);
+        const ageMs = Date.now() - new Date(reading.timestamp).getTime();
+        const latency = document.getElementById('live-telemetry-latency');
+        if (latency && Number.isFinite(ageMs)) latency.textContent = `${Math.max(0, Math.round(ageMs))} ms`;
+        const alarmTime = document.querySelector('[data-alarm-time]');
+        if (alarmTime && reading.timestamp) alarmTime.textContent = new Date(reading.timestamp).toLocaleTimeString();
+        if (!reading.fault_status && (!bootstrap.deviceOnline || ageMs > 120000)) setUnavailableState();
+        else document.querySelector('[data-alarm-card]')?.classList.remove('is-stale');
 
         lastUpdateAt = new Date(reading.timestamp);
         const updatedAtEl = document.querySelector('[data-live-updated-at]');
         if (updatedAtEl) updatedAtEl.textContent = lastUpdateAt.toLocaleTimeString();
-
-        // Reflect device status in the footer status bar.
-        const deviceStatusEl = document.querySelector('.js-device-status');
-        if (deviceStatusEl) {
-            deviceStatusEl.textContent = 'Online';
-            deviceStatusEl.classList.add('healthy');
-        }
+        const footerTime = document.querySelector('[data-last-update]');
+        if (footerTime) footerTime.textContent = lastUpdateAt.toLocaleTimeString();
     }
 
     function renderAlarm(reading) {
         const alarmBox = document.getElementById('live-alarm');
-        const eventsList = document.getElementById('live-events');
-        if (!alarmBox || !eventsList || !reading) return;
+        if (!alarmBox || !reading) return;
 
-        const timestamp = reading.timestamp ? new Date(reading.timestamp).toLocaleTimeString() : 'just now';
         if (reading.fault_status) {
             const faultType = reading.fault_type || 'Unknown fault';
             const location = reading.fault_location || 'unknown location';
@@ -250,40 +269,31 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? ` · Distance: ${Number(reading.fault_distance).toFixed(2)} km`
                 : '';
             const device = reading.device_name || reading.device_identifier || `Device ${reading.device || ''}`;
-            alarmBox.className = 'alert alert-danger';
-            alarmBox.textContent = `FAULT: ${faultType} · ${location}${distance} · ${device}`;
-            eventsList.insertAdjacentHTML(
-                'afterbegin',
-                `<li class="list-group-item list-group-item-danger"><strong>${escapeHtml(timestamp)} - ${escapeHtml(faultType)}</strong><br>${escapeHtml(location)}${escapeHtml(distance)} · ${escapeHtml(device)}</li>`
-            );
+            alarmBox.className = 'live-alarm-message is-fault';
+            alarmBox.textContent = `Active fault: ${faultType} · ${location}${distance} · ${device}`;
         } else {
-            alarmBox.className = 'alert alert-success';
+            alarmBox.className = 'live-alarm-message is-normal';
             alarmBox.textContent = 'No active alarm.';
-            eventsList.insertAdjacentHTML(
-                'afterbegin',
-                `<li class="list-group-item">${escapeHtml(timestamp)} - Normal measurement</li>`
-            );
         }
-        while (eventsList.children.length > 6) eventsList.removeChild(eventsList.lastChild);
+        const card = document.querySelector('[data-alarm-card]');
+        card?.classList.toggle('is-fault', Boolean(reading.fault_status));
+        card?.classList.remove('is-stale');
+        if (!timelineReadings.some(item => String(item.id) === String(reading.id))) {
+            timelineReadings.unshift(reading);
+            timelineReadings.splice(MAX_TIMELINE);
+            renderTimeline();
+        }
     }
 
     // "Xs ago" style freshness indicator, independent of new data arriving.
     setInterval(() => {
-        if (!lastUpdateAt) return;
+        if (!lastUpdateAt) { setUnavailableState(); return; }
         const seconds = Math.round((Date.now() - lastUpdateAt.getTime()) / 1000);
-        const deviceStatusEl = document.querySelector('.js-device-status');
-        if (!deviceStatusEl) return;
-        if (seconds > 120) {
-            deviceStatusEl.textContent = 'Offline';
-            deviceStatusEl.classList.remove('healthy');
-        } else {
-            deviceStatusEl.textContent = 'Online';
-            deviceStatusEl.classList.add('healthy');
-        }
+        if (seconds > 120 || !bootstrap.deviceOnline) setUnavailableState();
     }, 5000);
-    if (bootstrap.latestReading) {
-        updateLiveFields(bootstrap.latestReading);
-    }
+    renderTimeline();
+    setDeviceState(bootstrap.deviceOnline);
+    if (bootstrap.latestReading) updateLiveFields(bootstrap.latestReading);
 
     let lastReadingId = bootstrap.latestReading?.id || null;
     const snapshotUrl = window.FaultWatch?.config?.urls?.liveSnapshotApi || '/api/live/snapshot/';
@@ -292,26 +302,31 @@ document.addEventListener('DOMContentLoaded', () => {
         if (bootstrap.selectedFeeder) params.set('feeder', bootstrap.selectedFeeder);
         if (bootstrap.selectedDevice) params.set('device', bootstrap.selectedDevice);
         const query = params.toString();
-        fetch(query ? `${snapshotUrl}?${query}` : snapshotUrl)
+        const requestStartedAt = Date.now();
+        fetch(query ? `${snapshotUrl}?${query}` : snapshotUrl, { cache: 'no-store' })
             .then(response => response.json())
             .then(payload => {
+                setDeviceState(payload.device_online);
                 const reading = payload.reading;
-                if (!reading || !readingMatchesFilter(reading) || reading.id === lastReadingId) return;
+                if (!reading) { setUnavailableState(); return; }
+                if (!readingMatchesFilter(reading)) return;
+                const latency = document.getElementById('live-telemetry-latency');
+                if (latency) latency.textContent = `${Math.max(0, Date.now() - requestStartedAt)} ms`;
+                if (reading.id === lastReadingId) {
+                    if (!payload.device_online || Date.now() - new Date(reading.timestamp).getTime() > 120000) setUnavailableState();
+                    return;
+                }
                 lastReadingId = reading.id;
                 pushReading(reading);
                 updateLiveFields(reading);
             })
-            .catch(err => console.error('Live snapshot refresh failed', err));
+            .catch(err => { setDeviceState(false); setUnavailableState(); console.error('Live snapshot refresh failed', err); });
     }
     // FaultWatch now uses HTTP polling only. MQTT delivers ESP32 telemetry to
     // Django, and this page reads the latest value from the existing REST API.
     pollLiveSnapshot();
     setInterval(pollLiveSnapshot, 3000);
 
-    // Seed the freshness indicator from the server-rendered latest reading.
-    const initialTimestampEl = document.querySelector('[data-live-updated-at]');
-    if (initialTimestampEl && initialTimestampEl.textContent.includes(':')) {
-        // best-effort; real precision comes from the next WS/API update
-        lastUpdateAt = new Date();
-    }
+    if (bootstrap.latestReading?.timestamp) lastUpdateAt = new Date(bootstrap.latestReading.timestamp);
+    if (!bootstrap.latestReading || !bootstrap.deviceOnline) setUnavailableState();
 });

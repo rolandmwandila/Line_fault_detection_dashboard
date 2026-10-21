@@ -357,13 +357,13 @@ def fault_queryset(params):
 
     status = params.get('status')
     if status == 'active':
-        qs = qs.filter(fault_status=True)
+        qs = qs.filter(pk__in=[reading.pk for reading in current_fault_readings()])
     elif status == 'normal':
-        qs = qs.filter(fault_status=False)
+        qs = qs.exclude(pk__in=[reading.pk for reading in current_fault_readings()])
 
     severity = params.get('severity')
     if severity:
-        qs = qs.filter(severity=severity)
+        qs = qs.filter(Q(severity='') | Q(severity__isnull=True)) if severity == 'unclassified' else qs.filter(severity=severity)
 
     device = params.get('device')
     if device:
@@ -386,6 +386,8 @@ def fault_queryset(params):
             | Q(root_cause__icontains=search)
             | Q(device__name__icontains=search)
             | Q(device__identifier__icontains=search)
+            | Q(device__feeder__code__icontains=search)
+            | Q(device__feeder__name__icontains=search)
         )
 
     sort = FAULT_SORT_FIELDS.get(params.get('sort'), DEFAULT_FAULT_SORT)
@@ -399,10 +401,13 @@ def severity_breakdown(qs=None):
     base = qs if qs is not None else SensorReading.objects.all()
     counts = base.filter(fault_status=True).values('severity').annotate(count=Count('id'))
     by_severity = {row['severity'] or 'unclassified': row['count'] for row in counts}
-    return [
+    rows = [
         {'severity': label, 'count': by_severity.get(key, 0)}
         for key, label in SensorReading.SEVERITY_CHOICES
     ]
+    if by_severity.get('unclassified'):
+        rows.append({'severity': 'unclassified', 'count': by_severity['unclassified']})
+    return rows
 
 
 def fault_detail_context(pk):
@@ -543,10 +548,10 @@ def report_summary(start_dt, end_dt):
         'faults_by_severity': faults_by_severity,
         'top_causes': top_causes,
         'top_locations': top_locations,
-        'avg_load': round(aggregates['avg_load'] or 0.0, 1),
-        'peak_load': round(aggregates['peak_load'] or 0.0, 1),
-        'total_energy_kwh': round(aggregates['total_energy'] or 0.0, 2),
-        'freq_avg': round(aggregates['freq_avg'] or 0.0, 2),
+        'avg_load': round(aggregates['avg_load'], 1) if aggregates['avg_load'] is not None else None,
+        'peak_load': round(aggregates['peak_load'], 1) if aggregates['peak_load'] is not None else None,
+        'total_energy_kwh': round(aggregates['total_energy'], 2) if aggregates['total_energy'] is not None else None,
+        'freq_avg': round(aggregates['freq_avg'], 2) if aggregates['freq_avg'] is not None else None,
         'freq_min': round(aggregates['freq_min'] or 0.0, 2) if aggregates['freq_min'] is not None else None,
         'freq_max': round(aggregates['freq_max'] or 0.0, 2) if aggregates['freq_max'] is not None else None,
         'daily_trend': daily_trend,
@@ -557,6 +562,8 @@ def report_summary(start_dt, end_dt):
 def report_recommendations(summary):
     """Simple, explainable rule-based recommendations from a report_summary()."""
     recs = []
+    if not summary['total_readings']:
+        return ['No telemetry records are available for this period.']
     by_severity = {row['severity']: row['count'] for row in summary['faults_by_severity']}
 
     if by_severity.get('critical'):
@@ -571,7 +578,7 @@ def report_recommendations(summary):
                 f"\"{top['cause']}\" was the most frequent fault cause ({top['count']} occurrence(s)). "
                 "Consider a targeted maintenance pass addressing this root cause."
             )
-    if summary['peak_load'] >= 85:
+    if summary['peak_load'] is not None and summary['peak_load'] >= 85:
         recs.append(
             f"Peak load reached {summary['peak_load']}% of capacity. "
             "Evaluate load rebalancing across adjacent feeders to reduce overload risk."

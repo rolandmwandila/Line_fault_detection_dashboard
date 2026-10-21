@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block content %}
 <!-- ========================= HERO HEALTH BANNER ========================= -->
@@ -84,6 +85,11 @@
             <span class="hero-side-label">Estimated Fault Distance</span>
             <span class="hero-side-value"><span data-kpi-text="fault_distance">{% if active_fault_reading and active_fault_reading.fault_distance is not None %}{{ active_fault_reading.fault_distance|floatformat:2 }}{% else %}--{% endif %}</span><small>km</small></span>
         </div>
+        <div class="relay-reset-panel" data-reset-panel data-reset-url="{% url 'monitoring:api_relay_reset' 'esp32-01' %}">
+            <button type="button" class="relay-reset-button" data-reset-relay>Reset Relay</button>
+            <span class="relay-reset-status" data-reset-status aria-live="polite">No reset command pending.</span>
+            <button type="button" class="relay-reset-button" data-check-reset hidden>Check command status</button>
+        </div>
     </div>
 </div>
 
@@ -97,93 +103,21 @@
                         <h5 class="card-title mb-0">Industrial Distributor Overview</h5>
                         <small class="text-muted">11 kV intake to 400 V industrial loads &middot; live protection path</small>
                     </div>
-                    <i class="bi bi-diagram-3 text-muted"></i>
+                    <span class="map-legend"><i class="is-ok"></i> Healthy <i class="is-fault"></i> Fault <i class="is-offline"></i> Offline</span>
                 </div>
-
-                {% with industrial=industrial_distributor source_name="Chitawira Substation" %}
-                {% include 'includes/industrial_distributor_schematic.html' %}
-                {% endwith %}
-                <div class="distribution-diagram d-none">
-                    <div class="distribution-track">
-                        <div class="dist-node">
-                            <div class="dist-node-icon"><i class="bi bi-building"></i></div>
-                            <div class="dist-node-label">Substation<br>0 km</div>
-                        </div>
-
-                        <div class="dist-segment{% if fs == 1 %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">Sec 1 &middot; 2 km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if fs == 1 %} is-fault{% endif %}" title="Section 1 monitoring point &middot; {% if fs == 1 %}Fault{% else %}Healthy{% endif %}"></div>
-
-                        <div class="dist-segment{% if fs == 2 %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">Sec 2 &middot; 2 km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if fs == 2 %} is-fault{% endif %}" title="Section 2 monitoring point &middot; {% if fs == 2 %}Fault{% else %}Healthy{% endif %}"></div>
-
-                        <div class="dist-segment{% if fs == 3 %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">Sec 3 &middot; 2 km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if fs == 3 %} is-fault{% endif %}" title="Section 3 monitoring point &middot; {% if fs == 3 %}Fault{% else %}Healthy{% endif %}"></div>
-
-                        <div class="dist-segment{% if fs == 4 %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">Sec 4 &middot; 2 km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if fs == 4 %} is-fault{% endif %}" title="Section 4 monitoring point &middot; {% if fs == 4 %}Fault{% else %}Healthy{% endif %}"></div>
-
-                        <div class="dist-segment{% if fs == 5 %} is-fault{% endif %}">
-                            <div class="dist-conductors">
-                                <div class="dist-conductor phase-r"></div>
-                                <div class="dist-conductor phase-y"></div>
-                                <div class="dist-conductor phase-b"></div>
-                                <div class="dist-conductor neutral"></div>
-                            </div>
-                            <span class="dist-segment-label">Sec 5 &middot; 2 km</span>
-                            <span class="dist-segment-blocked"><i class="bi bi-slash-circle"></i> Blocked</span>
-                        </div>
-                        <div class="dist-marker{% if fs == 5 %} is-fault{% endif %}" title="Section 5 monitoring point &middot; {% if fs == 5 %}Fault{% else %}Healthy{% endif %}"></div>
-
-                        <div class="dist-node is-end">
-                            <div class="dist-node-icon"><i class="bi bi-houses"></i></div>
-                            <div class="dist-node-label">End of Line<br>10 km</div>
-                        </div>
+                <span class="dashboard-map-subtitle">11 kV / 0.4 kV distribution transformer · 400 V output</span>
+                <span class="visually-hidden">Transformer</span>
+                <div class="dashboard-map-stage">
+                    <div id="dashboard-feeder-map" class="dashboard-map" aria-label="Satellite map of the configured distribution network">
+                        <div class="net-map-fallback"><i class="bi bi-map"></i><strong>Map unavailable</strong><span>Satellite map requires configured coordinates and Google Maps access.</span></div>
                     </div>
-
-                    <div class="distribution-legend">
-                        <span><i class="is-ok"></i> Healthy section</span>
-                        <span><i class="is-fault"></i> Fault &middot; power blocked</span>
-                        <span><i class="swatch phase-r"></i> Phase R</span>
-                        <span><i class="swatch phase-y"></i> Phase Y</span>
-                        <span><i class="swatch phase-b"></i> Phase B</span>
-                        <span><i class="swatch neutral"></i> Neutral</span>
-                    </div>
+                    <aside class="dashboard-map-details" data-map-details>
+                        <div class="map-detail-title"><span class="map-detail-dot" data-map-status-dot></span><strong data-map-name>Distribution details</strong><span class="severity-badge" data-map-status>Status unavailable</span><span class="map-no-power" {% if not no_power %}hidden{% endif %}>NO POWER FLOWING</span></div>
+                        <dl><dt>Phase</dt><dd>R · Y · B</dd><dt>Voltage</dt><dd data-map-voltage>--</dd><dt>Current</dt><dd data-map-current>--</dd><dt>Load</dt><dd data-map-load>--</dd><dt>Fault distance</dt><dd data-map-distance>--</dd></dl>
+                        <small>Values from latest device telemetry</small>
+                    </aside>
+                    <div class="dashboard-map-distance-strip" aria-label="Configured feeder distance references"><span>TX-01</span><span>S1 · 0.2 km</span><span>S2 · 0.4 km</span><span>S3 · 0.6 km</span><span>S4 · 0.8 km</span></div>
+                    <span class="dashboard-map-attribution">Satellite imagery © Google</span>
                 </div>
             </div>
         </div>
@@ -195,12 +129,20 @@
                 <div class="section-heading">
                     <div>
                         <h5 class="card-title mb-0">Three-Phase Waveform</h5>
-                        <small class="text-muted">Synthetic 50 Hz view from single-phase RMS input</small>
+                        <small class="text-muted">One-cycle model reconstructed from measured RMS telemetry</small>
                     </div>
-                    <i class="bi bi-activity text-muted"></i>
+                    <div class="waveform-controls" role="group" aria-label="Waveform measurement">
+                        <button type="button" class="active" data-waveform-mode="voltage">Voltage (V)</button>
+                        <button type="button" data-waveform-mode="current">Current (A)</button>
+                    </div>
                 </div>
                 <div class="live-electrical-wrap">
                     <canvas id="voltage-current-chart"></canvas>
+                </div>
+                <div class="phase-voltage-readings" aria-label="Latest phase voltage readings">
+                    <span><b class="phase-summary-tag phase-r">R</b><strong data-phase-readout="r">{{ phase_r.voltage|floatformat:1|default:'--' }} V</strong></span>
+                    <span><b class="phase-summary-tag phase-y">Y</b><strong data-phase-readout="y">{{ phase_y.voltage|floatformat:1|default:'--' }} V</strong></span>
+                    <span><b class="phase-summary-tag phase-b">B</b><strong data-phase-readout="b">{{ phase_b.voltage|floatformat:1|default:'--' }} V</strong></span>
                 </div>
             </div>
         </div>
@@ -218,53 +160,11 @@
                 </div>
                 <i class="bi bi-lightning-charge text-muted"></i>
             </div>
-            <div class="phase-summary-grid">
-                <div class="phase-summary-row">
-                    <span class="phase-summary-tag phase-r">R</span>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="r-power">{{ phase_r.power|floatformat:2|default:'--' }}</strong>
-                        <span>W</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="r-voltage">{{ phase_r.voltage|floatformat:1|default:'--' }}</strong>
-                        <span>Volts</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="r-current">{{ phase_r.current|floatformat:1|default:'--' }}</strong>
-                        <span>mA</span>
-                    </div>
-                </div>
-                <div class="phase-summary-row">
-                    <span class="phase-summary-tag phase-y">Y</span>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="y-power">{{ phase_y.power|floatformat:2|default:'--' }}</strong>
-                        <span>W</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="y-voltage">{{ phase_y.voltage|floatformat:1|default:'--' }}</strong>
-                        <span>Volts</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="y-current">{{ phase_y.current|floatformat:1|default:'--' }}</strong>
-                        <span>mA</span>
-                    </div>
-                </div>
-                <div class="phase-summary-row">
-                    <span class="phase-summary-tag phase-b">B</span>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="b-power">{{ phase_b.power|floatformat:2|default:'--' }}</strong>
-                        <span>W</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="b-voltage">{{ phase_b.voltage|floatformat:1|default:'--' }}</strong>
-                        <span>Volts</span>
-                    </div>
-                    <div class="phase-summary-metric">
-                        <strong data-phase="b-current">{{ phase_b.current|floatformat:1|default:'--' }}</strong>
-                        <span>mA</span>
-                    </div>
-                </div>
-            </div>
+            <div class="phase-summary-table-wrap"><table class="phase-summary-table"><thead><tr><th>Phase</th><th>Voltage (V)</th><th>Current (A)</th><th>Active Power (W)</th><th>Load (%)</th></tr></thead><tbody>
+                <tr><th><span class="phase-summary-tag phase-r">R</span></th><td data-phase="r-voltage">{{ phase_r.voltage|floatformat:1|default:'--' }}</td><td data-phase="r-current">{{ phase_r.current|floatformat:3|default:'--' }}</td><td data-phase="r-power">{{ phase_r.power|floatformat:2|default:'--' }}</td><td data-phase="r-load">—</td></tr>
+                <tr><th><span class="phase-summary-tag phase-y">Y</span></th><td data-phase="y-voltage">{{ phase_y.voltage|floatformat:1|default:'--' }}</td><td data-phase="y-current">{{ phase_y.current|floatformat:3|default:'--' }}</td><td data-phase="y-power">{{ phase_y.power|floatformat:2|default:'--' }}</td><td data-phase="y-load">--</td></tr>
+                <tr><th><span class="phase-summary-tag phase-b">B</span></th><td data-phase="b-voltage">{{ phase_b.voltage|floatformat:1|default:'--' }}</td><td data-phase="b-current">{{ phase_b.current|floatformat:3|default:'--' }}</td><td data-phase="b-power">{{ phase_b.power|floatformat:2|default:'--' }}</td><td data-phase="b-load">--</td></tr>
+            </tbody></table></div>
         </div>
     </div>
 
@@ -285,17 +185,21 @@
                     <span class="fault-severity-dot is-critical"></span>
                     <span>Line-to-Ground (LG)</span>
                     <strong data-fault-type="lg">{{ fault_type_breakdown.lg|default:'--' }}</strong>
+                    <small data-fault-pct="lg">—</small>
                 </div>
                 <div class="fault-severity-row">
                     <span class="fault-severity-dot is-major"></span>
                     <span>Line-to-Line (LL)</span>
                     <strong data-fault-type="ll">{{ fault_type_breakdown.ll|default:'--' }}</strong>
+                    <small data-fault-pct="ll">—</small>
                 </div>
                 <div class="fault-severity-row">
                     <span class="fault-severity-dot is-minor"></span>
                     <span>Three-Phase (LLL / R-Y-B)</span>
                     <strong data-fault-type="lll">{{ fault_type_breakdown.lll|default:'--' }}</strong>
+                    <small data-fault-pct="lll">—</small>
                 </div>
+                <div class="fault-severity-row"><span class="fault-severity-dot is-other"></span><span>Three-Phase-to-Ground</span><strong data-fault-type="lllg">{{ fault_type_breakdown.lllg|default:'--' }}</strong><small data-fault-pct="lllg">—</small></div>
             </div>
         </div>
     </div>
@@ -322,9 +226,12 @@
 {{ frequency_trend|json_script:"frequency-trend-data" }}
 {{ voltage_trend|json_script:"voltage-trend-data" }}
 {{ current_trend|json_script:"current-trend-data" }}
+{{ phase_summary|json_script:"latest-phase-summary-data" }}
 {{ energy_trend|json_script:"energy-trend-data" }}
 {{ severity_breakdown|json_script:"severity-breakdown-data" }}
 {{ fault_type_breakdown|json_script:"fault-type-breakdown-data" }}
+{{ feeders_geojson|json_script:"dashboard-feeders-data" }}
+{{ substation|json_script:"dashboard-substation-data" }}
 <script>
     window.FaultWatch = window.FaultWatch || {};
     var severityData = JSON.parse(document.getElementById('severity-breakdown-data').textContent || '{}');
@@ -334,6 +241,13 @@
         frequencyTrend: JSON.parse(document.getElementById('frequency-trend-data').textContent),
         voltageTrend: JSON.parse(document.getElementById('voltage-trend-data').textContent),
         currentTrend: JSON.parse(document.getElementById('current-trend-data').textContent),
+        latest: {
+            system_load: {{ latest_reading.system_load|default_if_none:'null'|safe }},
+            active_power: {{ latest_reading.active_power|default_if_none:'null'|safe }},
+            fault_status: {{ latest_reading.fault_status|yesno:'true,false,false' }},
+            fault_distance: {{ latest_reading.fault_distance|default_if_none:'null'|safe }},
+            phase_summary: JSON.parse(document.getElementById('latest-phase-summary-data').textContent || '{}')
+        },
         energyTrend: JSON.parse(document.getElementById('energy-trend-data').textContent),
         severityBreakdown: {
             critical: Number(severityData.critical || 0),
@@ -343,7 +257,8 @@
         faultTypeBreakdown: {
             lg: Number(faultTypeData.lg || 0),
             ll: Number(faultTypeData.ll || 0),
-            lll: Number(faultTypeData.lll || 0)
+            lll: Number(faultTypeData.lll || 0),
+            lllg: Number(faultTypeData.lllg || 0)
         },
         activeFaultDetails: []
     };
@@ -416,6 +331,158 @@
             return points;
         }
 
+        function initDashboardSatelliteMap() {
+            var mapEl = document.getElementById('dashboard-feeder-map');
+            if (!mapEl || !window.google || !google.maps) return;
+            var transformer = JSON.parse(document.getElementById('dashboard-substation-data')?.textContent || 'null');
+            var feeders = JSON.parse(document.getElementById('dashboard-feeders-data')?.textContent || '[]');
+            var usable = feeders.filter(function (feeder) { return Array.isArray(feeder.path) && feeder.path.length > 1 && feeder.path.every(function (point) { return Number.isFinite(point[0]) && Number.isFinite(point[1]); }); });
+            if (!transformer || !Number.isFinite(transformer.lat) || !Number.isFinite(transformer.lng) || !usable.length) return;
+            mapEl.querySelector('.net-map-fallback')?.remove();
+            var map = new google.maps.Map(mapEl, { center: { lat: transformer.lat, lng: transformer.lng }, zoom: 15, mapTypeId: 'satellite', mapTypeControl: true, mapTypeControlOptions: { mapTypeIds: ['satellite', 'hybrid'] }, streetViewControl: false, fullscreenControl: true, zoomControl: true, gestureHandling: 'greedy' });
+            var bounds = new google.maps.LatLngBounds();
+            var colors = { ok: '#16a34a', fault: '#e8503f', offline: '#85949b', warning: '#d97706' };
+            var transformerPos = { lat: transformer.lat, lng: transformer.lng };
+            bounds.extend(transformerPos);
+            var transformerMarker = new google.maps.Marker({
+                position: transformerPos,
+                map: map,
+                title: transformer.transformer_id + ' - 11 kV / 400 V transformer',
+                icon: {
+                    url: "{% static 'monitoring/images/transformer-map.png' %}",
+                    scaledSize: new google.maps.Size(64, 49),
+                    anchor: new google.maps.Point(32, 24)
+                },
+                zIndex: 100
+            });
+            var transformerInfo = new google.maps.InfoWindow({ content: '<strong>' + transformer.transformer_id + ' � ' + transformer.name + '</strong><br>Step-down transformer: ' + transformer.source_voltage + ' incoming to ' + transformer.distribution_voltage + ' radial distributor' });
+            transformerMarker.addListener('click', function () { transformerInfo.open({ map: map, anchor: transformerMarker }); });
+            function pointAlongFeeder(path, ratio) {
+                if (path.length < 2) return path[0];
+                var segmentLengths = [];
+                var totalLength = 0;
+                for (var i = 1; i < path.length; i++) {
+                    var lat1 = path[i - 1].lat * Math.PI / 180;
+                    var lat2 = path[i].lat * Math.PI / 180;
+                    var dLat = lat2 - lat1;
+                    var dLng = (path[i].lng - path[i - 1].lng) * Math.PI / 180;
+                    var a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+                    var length = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                    segmentLengths.push(length);
+                    totalLength += length;
+                }
+                var remaining = Math.max(0, Math.min(Number(ratio), 1)) * totalLength;
+                for (var j = 0; j < segmentLengths.length; j++) {
+                    var segmentLength = segmentLengths[j];
+                    if (remaining <= segmentLength || j === segmentLengths.length - 1) {
+                        var fraction = segmentLength ? remaining / segmentLength : 0;
+                        return {
+                            lat: path[j].lat + (path[j + 1].lat - path[j].lat) * fraction,
+                            lng: path[j].lng + (path[j + 1].lng - path[j].lng) * fraction
+                        };
+                    }
+                    remaining -= segmentLength;
+                }
+                return path[path.length - 1];
+            }
+            function splitFeederPath(path, ratio) {
+                var segmentLengths = [];
+                var totalLength = 0;
+                for (var i = 1; i < path.length; i++) {
+                    var lat1 = path[i - 1].lat * Math.PI / 180;
+                    var lat2 = path[i].lat * Math.PI / 180;
+                    var dLat = lat2 - lat1;
+                    var dLng = (path[i].lng - path[i - 1].lng) * Math.PI / 180;
+                    var a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+                    var length = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                    segmentLengths.push(length);
+                    totalLength += length;
+                }
+                var remaining = Math.max(0, Math.min(Number(ratio), 1)) * totalLength;
+                var upstream = [path[0]];
+                for (var j = 0; j < segmentLengths.length; j++) {
+                    var segmentLength = segmentLengths[j];
+                    if (remaining <= segmentLength || j === segmentLengths.length - 1) {
+                        var t = segmentLength ? Math.max(0, Math.min(remaining / segmentLength, 1)) : 0;
+                        var faultPoint = {
+                            lat: path[j].lat + (path[j + 1].lat - path[j].lat) * t,
+                            lng: path[j].lng + (path[j + 1].lng - path[j].lng) * t
+                        };
+                        upstream.push(faultPoint);
+                        return {upstream:upstream, downstream:[faultPoint].concat(path.slice(j + 1)), faultPoint:faultPoint};
+                    }
+                    upstream.push(path[j + 1]);
+                    remaining -= segmentLength;
+                }
+                var endpoint = path[path.length - 1];
+                return {upstream:path, downstream:[endpoint], faultPoint:endpoint};
+            }
+            usable.forEach(function (feeder) {
+                var path = feeder.path.map(function (point) { return { lat: point[0], lng: point[1] }; });
+                path.forEach(function (point) { bounds.extend(point); });
+                var color = colors[feeder.status] || colors.ok;
+                var info = new google.maps.InfoWindow({ content: '<strong>' + feeder.name + '</strong><br>Status: ' + feeder.status + '<br>Endpoint: ' + (feeder.endpoint_name || 'Configured endpoint') + '<br>Route span: ' + Number(feeder.length_km).toFixed(1) + ' km<br>Load: ' + (feeder.load_pct == null ? 'Unavailable' : feeder.load_pct + '%') });
+                var drawSection = function (sectionPath, sectionColor) {
+                    if (sectionPath.length < 2) return;
+                    var section = new google.maps.Polyline({ path: sectionPath, map: map, strokeColor: sectionColor, strokeOpacity: .95, strokeWeight: 5 });
+                    section.addListener('click', function (event) { info.setPosition(event.latLng); info.open({ map: map }); });
+                };
+                var activeFault = (feeder.faults || []).find(function (fault) { return Number.isFinite(Number(fault.distance_km)); });
+                var endpointColor = color;
+                if (activeFault && Number(feeder.length_km) > 0) {
+                    var split = splitFeederPath(path, Number(activeFault.distance_km) / Number(feeder.length_km));
+                    drawSection(split.upstream, colors.fault);
+                    endpointColor = feeder.isolation_confirmed ? colors.offline : colors.warning;
+                    drawSection(split.downstream, endpointColor);
+                    var boltSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17.5" fill="#e52f28" stroke="#fff" stroke-width="4"/><path d="M22 6 12 22h7l-2 12 11-18h-7l3-10z" fill="#fff"/></svg>';
+                    var faultMarker = new google.maps.Marker({ position: split.faultPoint, map: map, title: activeFault.label || 'Recorded fault', icon: { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(boltSvg), scaledSize: new google.maps.Size(36, 36), anchor: new google.maps.Point(18, 18) }, zIndex: 300 });
+                    faultMarker.addListener('click', function () { new google.maps.InfoWindow({ content: '<strong>' + (activeFault.label || 'Recorded fault') + '</strong><br>Downstream isolation: ' + (feeder.isolation_confirmed ? 'confirmed' : 'not confirmed') }).open({ map: map, anchor: faultMarker }); });
+                } else {
+                    drawSection(path, color);
+                }
+                var endpoint = path[path.length - 1];
+                var marker = new google.maps.Marker({ position: endpoint, map: map, title: feeder.endpoint_name || feeder.name + ' endpoint', icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: endpointColor, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
+                marker.addListener('click', function () { info.open({ map: map, anchor: marker }); });
+            });
+            map.fitBounds(bounds, 36);
+            var latest = window.FaultWatch.dashboardBootstrap.latest || {};
+            var phases = Object.values(latest.phase_summary || {});
+            var avg = function (key) { var vals = phases.map(function (phase) { return Number(phase[key]); }).filter(Number.isFinite); return vals.length ? vals.reduce(function (sum, value) { return sum + value; }, 0) / vals.length : null; };
+            var put = function (selector, value) { var el = document.querySelector(selector); if (el) el.textContent = value; };
+            put('[data-map-name]', usable[0].name);
+            put('[data-map-voltage]', avg('voltage') == null ? '�' : avg('voltage').toFixed(1) + ' V');
+            put('[data-map-current]', avg('current') == null ? '�' : (avg('current') / 1000).toFixed(3) + ' A');
+            put('[data-map-load]', latest.system_load == null ? '�' : Number(latest.system_load).toFixed(1) + '%');
+            put('[data-map-distance]', latest.fault_distance == null ? '�' : Number(latest.fault_distance).toFixed(2) + ' km');
+            var status = latest.fault_status ? 'fault' : latest.system_load == null ? 'offline' : 'ok';
+            put('[data-map-status]', status === 'ok' ? 'Healthy' : status === 'fault' ? 'Fault' : 'No telemetry');
+            var badge = document.querySelector('[data-map-status]');
+            if (badge) badge.classList.add(status === 'ok' ? 'severity-minor' : status === 'fault' ? 'severity-critical' : 'severity-offline');
+            var dot = document.querySelector('[data-map-status-dot]');
+            if (dot) dot.className = 'map-detail-dot is-' + status;
+        }
+        window.FaultWatch.initDashboardSatelliteMap = initDashboardSatelliteMap;
+        window.FaultWatch.refreshDashboardMap = function (latest) {
+            latest = latest || {};
+            var phases = Object.values(latest.phase_summary || {});
+            var avg = function (key) { var vals = phases.map(function (phase) { return Number(phase[key]); }).filter(Number.isFinite); return vals.length ? vals.reduce(function (sum, value) { return sum + value; }, 0) / vals.length : null; };
+            var put = function (selector, value) { var el = document.querySelector(selector); if (el) el.textContent = value; };
+            put('[data-map-voltage]', avg('voltage') == null ? '—' : avg('voltage').toFixed(1) + ' V');
+            put('[data-map-current]', avg('current') == null ? '—' : (avg('current') / 1000).toFixed(3) + ' A');
+            put('[data-map-load]', latest.system_load == null ? '—' : Number(latest.system_load).toFixed(1) + '%');
+            put('[data-map-distance]', latest.fault_distance == null ? '—' : Number(latest.fault_distance).toFixed(2) + ' km');
+            var status = latest.fault_status ? 'fault' : latest.system_load == null ? 'offline' : 'ok';
+            put('[data-map-status]', status === 'ok' ? 'Healthy' : status === 'fault' ? 'Fault' : 'No telemetry');
+        };
+        window.initDashboardSatelliteMap = initDashboardSatelliteMap;
+        if (document.getElementById('dashboard-feeder-map')) {
+            var mapsScript = document.createElement('script');
+            mapsScript.src = 'https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY|escapejs }}&callback=initDashboardSatelliteMap&loading=async';
+            mapsScript.async = true;
+            mapsScript.defer = true;
+            mapsScript.onerror = function () { var fallback = document.querySelector('#dashboard-feeder-map .net-map-fallback'); if (fallback) fallback.querySelector('span').textContent = 'Google Maps could not be reached. Check the configured Maps API key and network.'; };
+            document.head.appendChild(mapsScript);
+        }
         function renderWhenReady() {
             if (typeof Chart === 'undefined') { return; }
             if (document.documentElement.dataset.theme === 'dark') {
@@ -430,36 +497,54 @@
                 var v = toPhaseSeries(data.voltageTrend);
                 var c = toPhaseSeries(data.currentTrend);
                 var labels = [];
-                for (var degree = 0; degree <= 360; degree += 5) labels.push(degree + '°');
+                for (var degree = 0; degree <= 360; degree += 5) labels.push((degree / 360 * 20).toFixed(1));
                 var phaseOffsets = { r: 0, y: 120, b: 240 };
 
-                new Chart(vcEl, {
+                window.FaultWatch.waveformChart = new Chart(vcEl, {
                     type: 'line',
                     data: {
                         labels: labels,
                         datasets: [
-                            { label: 'Voltage R (0°)', data: syntheticWaveform(v.r, 12, phaseOffsets.r), borderColor: '#c94b3f', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Voltage Y (120°)', data: syntheticWaveform(v.y, 12, phaseOffsets.y), borderColor: '#f5b400', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Voltage B (240°)', data: syntheticWaveform(v.b, 12, phaseOffsets.b), borderColor: '#2f6fb0', yAxisID: 'y', tension: .35, pointRadius: 0, borderWidth: 2 },
-                            { label: 'Current R (0°)', data: syntheticWaveform(c.r, 300, phaseOffsets.r), borderColor: '#c94b3f', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
-                            { label: 'Current Y (120°)', data: syntheticWaveform(c.y, 300, phaseOffsets.y), borderColor: '#f5b400', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 },
-                            { label: 'Current B (240°)', data: syntheticWaveform(c.b, 300, phaseOffsets.b), borderColor: '#2f6fb0', borderDash: [4, 3], yAxisID: 'y1', tension: .35, pointRadius: 0, borderWidth: 1.75 }
+                            { label: 'Phase R', data: syntheticWaveform(v.r, 0, phaseOffsets.r), borderColor: '#e52d2d', tension: .25, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Phase Y', data: syntheticWaveform(v.y, 0, phaseOffsets.y), borderColor: '#f2a900', tension: .25, pointRadius: 0, borderWidth: 2 },
+                            { label: 'Phase B', data: syntheticWaveform(v.b, 0, phaseOffsets.b), borderColor: '#0874bd', tension: .25, pointRadius: 0, borderWidth: 2 }
                         ]
+
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
                         interaction: { mode: 'index', intersect: false },
                         scales: {
-                            y: { type: 'linear', position: 'left', title: { display: true, text: 'Instantaneous volts (AC)' } },
-                            y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Instantaneous current (mA)' } },
-                            x: { display: true }
+                            y: { type: 'linear', position: 'left', title: { display: true, text: 'Voltage (V)' }, min: -24, max: 24 },
+                            x: { title: { display: true, text: 'Time (ms)' }, ticks: { maxTicksLimit: 6 } }
                         },
                         plugins: {
                             legend: { display: true, position: 'bottom', labels: { boxWidth: 10, font: { size: 9.5 } } },
                             tooltip: { callbacks: {} }
                         }
                     }
+                });
+                document.querySelectorAll('[data-waveform-mode]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        var current = button.dataset.waveformMode === 'current';
+                        var raw = current ? c : v;
+                        window.FaultWatch.waveformMode = current ? 'current' : 'voltage';
+                        window.FaultWatch.waveformChart.data.datasets.forEach(function (dataset, index) {
+                            var phase = ['r', 'y', 'b'][index];
+                            dataset.data = syntheticWaveform(raw[phase], 0, phaseOffsets[phase]).map(function (value) { return current ? value / 1000 : value; });
+                        });
+                        window.FaultWatch.waveformChart.options.scales.y.title.text = current ? 'Current (A)' : 'Voltage (V)';
+                        window.FaultWatch.waveformChart.options.scales.y.min = current ? undefined : -24;
+                        window.FaultWatch.waveformChart.options.scales.y.max = current ? undefined : 24;
+                        window.FaultWatch.waveformChart.update();
+                        document.querySelectorAll('[data-waveform-mode]').forEach(function (item) { item.classList.toggle('active', item === button); });
+                        document.querySelectorAll('[data-phase-readout]').forEach(function (el) {
+                            var series = toPhaseSeries(current ? data.currentTrend : data.voltageTrend)[el.dataset.phaseReadout];
+                            var value = lastOrDefault(series, null);
+                            el.textContent = value === null ? '--' : (current ? (value / 1000).toFixed(3) + ' A' : value.toFixed(1) + ' V');
+                        });
+                    });
                 });
             }
 
@@ -469,10 +554,10 @@
                 faultTypeChart = new Chart(ftEl, {
                     type: 'doughnut',
                     data: {
-                        labels: ['LG', 'LL', 'LLLG'],
+                        labels: ['Line-to-Ground', 'Line-to-Line', 'Three-Phase', 'Three-Phase-to-Ground'],
                         datasets: [{
-                            data: [data.faultTypeBreakdown.lg, data.faultTypeBreakdown.ll, data.faultTypeBreakdown.lllg],
-                            backgroundColor: ['#e8503f', '#f5b400', '#16a34a'],
+                            data: [data.faultTypeBreakdown.lg, data.faultTypeBreakdown.ll, data.faultTypeBreakdown.lll, data.faultTypeBreakdown.lllg],
+                            backgroundColor: ['#ef4444', '#f5b400', '#16a34a', '#0891b2'],
                             borderWidth: 0
                         }]
                     },
@@ -510,7 +595,7 @@
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
-                        scales: { y: { beginAtZero: true } }
+                        scales: { x: { ticks: { maxTicksLimit: 5 } }, y: { beginAtZero: true, max: 100, ticks: { callback: function (value) { return value + '%'; } }, title: { display: true, text: 'Load (%)' } } }
                     }
                 });
             }

@@ -1,100 +1,91 @@
 {% extends 'base.html' %}
 
 {% block content %}
-<section class="workspace-heading">
-    <div>
-        <h1>Fault History &amp; Reports</h1>
-        <p>Search historical events, review performance, and export operational reports.</p>
-    </div>
-    <a class="btn btn-outline-custom" href="{% url 'monitoring:export_faults_csv' %}?{% if filters %}{{ filters.urlencode }}{% endif %}">Export history</a>
+<section class="workspace-heading history-page-heading">
+    <div><h1>Fault History &amp; Reports</h1><p>Search historical events, review performance, and export operational reports.</p></div>
+    <a class="btn btn-outline-custom history-export-top" href="{% url 'monitoring:export_faults_csv' %}{% if filters %}?{{ filters.urlencode }}{% endif %}"><i class="bi bi-download"></i> Export History</a>
 </section>
 
-<form id="history-filter" method="get" class="history-filters">
-    <div class="history-field history-field-search"><label for="search">Search</label><input id="search" name="search" value="{{ filters.search }}" placeholder="Fault type, cause, location, device…"></div>
+<form id="history-filter" method="get" class="history-filters history-filter-grid">
+    <div class="history-field history-field-search"><label for="search">Search</label><div class="history-search-wrap"><i class="bi bi-search"></i><input id="search" name="search" value="{{ filters.search }}" placeholder="Fault type, cause, device…"></div></div>
     <div class="history-field"><label for="start_date">Start date</label><input id="start_date" type="date" name="start_date" value="{{ filters.start_date }}"></div>
     <div class="history-field"><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ filters.end_date }}"></div>
-    <div class="history-field"><label for="fault_type">Fault type</label><input id="fault_type" name="fault_type" value="{{ filters.fault_type }}" placeholder="All types"></div>
-    <div class="history-field"><label for="severity">Severity</label><select id="severity" name="severity"><option value="">All severities</option><option value="critical" {% if filters.severity == 'critical' %}selected{% endif %}>Critical</option><option value="major" {% if filters.severity == 'major' %}selected{% endif %}>Major</option><option value="minor" {% if filters.severity == 'minor' %}selected{% endif %}>Minor</option></select></div>
-    <div class="history-field"><label for="feeder">Source</label><select id="feeder" name="feeder"><option value="">All sources</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }}</option>{% endfor %}</select></div>
+    <div class="history-field"><label for="fault_type">Fault type</label><select id="fault_type" name="fault_type"><option value="">All types</option>{% for value in fault_types %}<option value="{{ value }}" {% if filters.fault_type == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+    <div class="history-field"><label for="severity">Severity</label><select id="severity" name="severity"><option value="">All severities</option>{% for key,label in severity_choices %}<option value="{{ key }}" {% if filters.severity == key %}selected{% endif %}>{{ label }}</option>{% endfor %}<option value="unclassified" {% if filters.severity == 'unclassified' %}selected{% endif %}>Unclassified</option></select></div>
+    <div class="history-field"><label for="feeder">Source</label><select id="feeder" name="feeder"><option value="">All sources</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }} · {{ f.name }}</option>{% endfor %}</select></div>
     <div class="history-field"><label for="location">Location</label><input id="location" name="location" value="{{ filters.location }}" placeholder="All locations"></div>
-    <div class="history-field"><label for="status">Status</label><select id="status" name="status"><option value="">All status</option><option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option><option value="normal" {% if filters.status == 'normal' %}selected{% endif %}>Cleared</option></select></div>
-    <div class="history-filter-actions"><button class="btn history-search" type="submit">Search</button><a class="btn history-reset" href="{% url 'monitoring:fault_history' %}">Reset</a></div>
+    <div class="history-field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option><option value="normal" {% if filters.status == 'normal' %}selected{% endif %}>Cleared / no fault</option></select></div>
+    <div class="history-filter-actions"><button class="btn history-search" type="submit"><i class="bi bi-search"></i> Search</button><a class="btn history-reset" href="{% url 'monitoring:fault_history' %}">Reset</a></div>
 </form>
+{% for error in filter_errors %}<div class="history-filter-error" role="alert"><i class="bi bi-exclamation-circle"></i>{{ error }}</div>{% endfor %}
 
-<section class="history-kpis">
-    <article class="history-kpi"><span>Total faults</span><strong>{{ total_faults }}</strong><small>Recorded active fault events</small></article>
-    <article class="history-kpi"><span>Active faults</span><strong>{{ active_faults }}</strong><small>Currently flagged by the system</small></article>
-    <article class="history-kpi"><span>Cleared faults</span><strong>{{ cleared_faults }}</strong><small>Resolved readings on record</small></article>
-    <article class="history-kpi"><span>Telemetry availability</span><strong>{% if system_availability is not None %}{{ system_availability }}%{% else %}—{% endif %}</strong><small>Active monitoring devices online now</small></article>
+<section class="history-kpis history-kpis-redesign" aria-label="Filtered event summary">
+    <article class="history-kpi"><span><i class="bi bi-journal-text"></i> Total Events</span><strong>{{ total_events }}</strong><small>Records matching current filters</small></article>
+    <article class="history-kpi is-active-kpi"><span><i class="bi bi-exclamation-triangle"></i> Active Faults</span><strong>{{ active_faults }}</strong><small>Currently flagged latest readings in this result</small></article>
+    <article class="history-kpi is-cleared-kpi"><span><i class="bi bi-check-circle"></i> Cleared / Normal</span><strong>{{ cleared_faults }}</strong><small>Other matching records · total minus active</small></article>
+    <article class="history-kpi"><span><i class="bi bi-wifi"></i> Telemetry Availability</span><strong>{% if system_availability is not None %}{{ system_availability }}%{% else %}Unavailable{% endif %}</strong><small>{% if system_availability is None %}No active devices configured{% elif system_availability == 0 %}<i class="history-availability-dot is-offline"></i> No devices online{% else %}<i class="history-availability-dot"></i> Based on active device heartbeats{% endif %}</small></article>
 </section>
 
-<section class="history-panels">
-    <article class="history-card history-chart-card"><h2>Faults over time</h2><p>Daily fault count for the selected period.</p><div class="history-chart-wrap"><canvas id="history-chart"></canvas></div></article>
-    <article class="history-card"><h2>Faults by severity</h2><p>Distribution across the current filter.</p><div class="severity-bars">{% for row in severity_breakdown %}<div class="severity-bar-row"><span class="severity-badge severity-{{ row.severity }}">{{ row.severity|title }}</span><div class="severity-bar-track"><div class="severity-bar-fill severity-{{ row.severity }}" style="width: {% widthratio row.count severity_total 100 %}%"></div></div><b>{{ row.count }}</b></div>{% endfor %}</div></article>
+<section class="history-panels history-panels-redesign">
+    <article class="history-card history-chart-card"><div class="history-panel-heading"><div><h2>Faults over time</h2><p>Daily count of fault-flagged records in the selected results.</p></div></div>
+        {% if history_chart_data %}<div class="history-chart-wrap"><canvas id="history-chart" aria-label="Faults over time chart"></canvas></div>{% else %}<div class="history-chart-empty"><i class="bi bi-bar-chart-line"></i><strong>No fault events in this selection</strong><span>Try a wider date range or clear some filters.</span></div>{% endif %}
+    </article>
+    <article class="history-card history-severity-card"><div class="history-panel-heading"><div><h2>Faults by severity</h2><p>Severity distribution across filtered fault records.</p></div></div>
+        <div class="severity-bars">{% for row in severity_breakdown %}<div class="severity-bar-row"><span class="severity-name severity-{{ row.severity }}">{{ row.severity|title }}</span><div class="severity-bar-track"><div class="severity-bar-fill severity-{{ row.severity }}" style="width: {{ row.percent }}%"></div></div><b>{{ row.count }}</b><small>{{ row.percent|floatformat:1 }}%</small></div>{% endfor %}</div>
+        {% if not severity_total %}<p class="history-chart-caption">No classified fault events in this selection.</p>{% endif %}
+    </article>
 </section>
 
-<section class="history-card history-table-card">
-    <div class="history-table-heading"><div><h2>Fault history records</h2><p>Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ recent_count }} matching entries.</p></div><a class="btn btn-outline-custom" href="{% url 'monitoring:export_faults_csv' %}?{% if filters %}{{ filters.urlencode }}{% endif %}">Download CSV</a></div>
-    <div class="table-responsive">
-        <table class="history-table">
-            <thead>
-                <tr>
-                    <th>Fault ID</th>
-                    <th><a class="sortable-th{% if 'timestamp' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'timestamp' %}-timestamp{% else %}timestamp{% endif %}">Date / Time{% if current_sort == 'timestamp' %} ▲{% elif current_sort == '-timestamp' %} ▼{% endif %}</a></th>
-                    <th><a class="sortable-th{% if 'fault_type' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'fault_type' %}-fault_type{% else %}fault_type{% endif %}">Fault Type{% if current_sort == 'fault_type' %} ▲{% elif current_sort == '-fault_type' %} ▼{% endif %}</a></th>
-                    <th>Voltage (R/Y/B)</th>
-                    <th>Current (R/Y/B)</th>
-                    <th>Source</th>
-                    <th>Location</th>
-                    <th><a class="sortable-th{% if 'duration' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'duration' %}-duration{% else %}duration{% endif %}">Duration{% if current_sort == 'duration' %} ▲{% elif current_sort == '-duration' %} ▼{% endif %}</a></th>
-                    <th><a class="sortable-th{% if 'severity' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&{% endif %}sort={% if current_sort == 'severity' %}-severity{% else %}severity{% endif %}">Severity{% if current_sort == 'severity' %} ▲{% elif current_sort == '-severity' %} ▼{% endif %}</a></th>
-                    <th>Status</th>
-                    <th>Cause</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for r in page_obj.object_list %}
-                <tr>
-                    <td><a class="fault-id-link" href="{% url 'monitoring:fault_detail' r.pk %}">{{ r.fault_id }}</a></td>
-                    <td>{{ r.timestamp|date:'d M Y H:i:s' }}</td>
-                    <td>{{ r.fault_type|default:'—' }}</td>
-                    <td>{{ r.phase_r_voltage|floatformat:1 }}/{{ r.phase_y_voltage|floatformat:1 }}/{{ r.phase_b_voltage|floatformat:1 }} V</td>
-                    <td>{{ r.phase_r_current|floatformat:1 }}/{{ r.phase_y_current|floatformat:1 }}/{{ r.phase_b_current|floatformat:1 }} A</td>
-                    <td>{{ r.device.feeder.code|default:'—' }}</td>
-                    <td>{{ r.fault_location|default:'—' }}</td>
-                    <td>{% if r.duration_seconds %}{{ r.duration_seconds|floatformat:0 }}s{% else %}—{% endif %}</td>
-                    <td>{% if r.severity %}<span class="severity-badge severity-{{ r.severity }}">{{ r.get_severity_display }}</span>{% else %}—{% endif %}</td>
-                    <td><span class="history-status {% if r.fault_status %}is-active{% else %}is-cleared{% endif %}">{% if r.fault_status %}Active{% else %}Cleared{% endif %}</span></td>
-                    <td>{{ r.cause|default:'—' }}</td>
-                </tr>
-                {% empty %}
-                <tr><td colspan="11" class="history-empty">No records match these filters.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+<section class="history-card history-table-card history-records-card">
+    <div class="history-table-heading"><div><h2>Fault history records</h2><p>{% if recent_count %}Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ recent_count }} matching records.{% else %}No records match the current filters.{% endif %}</p></div>
+        <div class="history-record-actions"><a class="btn btn-outline-custom" href="{% url 'monitoring:export_faults_csv' %}{% if filters %}?{{ filters.urlencode }}{% endif %}"><i class="bi bi-download"></i> Download CSV</a><a class="btn btn-outline-custom" href="{% url 'monitoring:export_reports_pdf' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-pdf"></i> Report PDF</a></div>
     </div>
-    {% if page_obj.paginator.num_pages > 1 %}<nav class="history-pagination" aria-label="Fault history pages">{% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&{{ filters.urlencode }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}&{{ filters.urlencode }}">Next</a>{% endif %}</nav>{% endif %}
+    <div class="table-responsive history-table-scroll"><table class="history-table history-records-table">
+        <thead><tr>
+            <th>Fault ID</th>
+            <th><a class="sortable-th{% if 'timestamp' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&amp;{% endif %}sort={% if current_sort == 'timestamp' %}-timestamp{% else %}timestamp{% endif %}">Date / Time{% if current_sort == 'timestamp' %} ▲{% elif current_sort == '-timestamp' %} ▼{% endif %}</a></th>
+            <th><a class="sortable-th{% if 'fault_type' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&amp;{% endif %}sort={% if current_sort == 'fault_type' %}-fault_type{% else %}fault_type{% endif %}">Fault Type{% if current_sort == 'fault_type' %} ▲{% elif current_sort == '-fault_type' %} ▼{% endif %}</a></th>
+            <th>Voltage (R/Y/B)</th><th>Current (R/Y/B)</th><th>Source</th><th>Location</th>
+            <th><a class="sortable-th{% if 'duration' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&amp;{% endif %}sort={% if current_sort == 'duration' %}-duration{% else %}duration{% endif %}">Duration{% if current_sort == 'duration' %} ▲{% elif current_sort == '-duration' %} ▼{% endif %}</a></th>
+            <th><a class="sortable-th{% if 'severity' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&amp;{% endif %}sort={% if current_sort == 'severity' %}-severity{% else %}severity{% endif %}">Severity{% if current_sort == 'severity' %} ▲{% elif current_sort == '-severity' %} ▼{% endif %}</a></th><th>Status</th><th>Cause</th>
+        </tr></thead>
+        <tbody>{% for r in page_obj.object_list %}<tr>
+            <td><a class="fault-id-link" href="{% url 'monitoring:fault_detail' r.pk %}">{{ r.fault_id }}</a></td><td>{{ r.timestamp|date:'d M Y H:i:s' }}</td><td>{{ r.fault_type|default:'—' }}</td>
+            <td>{{ r.phase_r_voltage|floatformat:1 }}/{{ r.phase_y_voltage|floatformat:1 }}/{{ r.phase_b_voltage|floatformat:1 }} V</td><td>{{ r.phase_r_current|floatformat:1 }}/{{ r.phase_y_current|floatformat:1 }}/{{ r.phase_b_current|floatformat:1 }} A</td>
+            <td>{{ r.device.feeder.code|default:'—' }}</td><td>{{ r.fault_location|default:'—' }}</td><td>{% if r.duration_seconds != None %}{{ r.duration_seconds|floatformat:0 }} s{% else %}—{% endif %}</td>
+            <td>{% if r.severity %}<span class="severity-badge severity-{{ r.severity }}">{{ r.get_severity_display }}</span>{% else %}<span class="history-muted">Unclassified</span>{% endif %}</td><td>{% if r.pk in current_fault_ids %}<span class="history-status is-active">Active</span>{% elif r.fault_status %}<span class="history-status is-cleared">Cleared</span>{% else %}<span class="history-status is-normal">No fault</span>{% endif %}</td><td>{{ r.cause|default:'—' }}</td>
+        </tr>{% empty %}<tr><td colspan="11" class="history-empty">No records match these filters.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if page_obj.paginator.num_pages > 1 %}<nav class="history-pagination history-pagination-redesign" aria-label="Fault history pages">
+        {% if page_obj.has_previous %}<a class="history-page-arrow" href="?page={{ page_obj.previous_page_number }}{% if page_qs %}&amp;{{ page_qs }}{% endif %}" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a>{% else %}<span class="history-page-arrow is-disabled"><i class="bi bi-chevron-left"></i></span>{% endif %}
+        {% for page_num in page_numbers %}<a class="history-page-number{% if page_num == page_obj.number %} is-current{% endif %}" href="?page={{ page_num }}{% if page_qs %}&amp;{{ page_qs }}{% endif %}" {% if page_num == page_obj.number %}aria-current="page"{% endif %}>{{ page_num }}</a>{% endfor %}
+        <span class="history-page-total">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="history-page-arrow" href="?page={{ page_obj.next_page_number }}{% if page_qs %}&amp;{{ page_qs }}{% endif %}" aria-label="Next page"><i class="bi bi-chevron-right"></i></a>{% else %}<span class="history-page-arrow is-disabled"><i class="bi bi-chevron-right"></i></span>{% endif %}
+    </nav>{% endif %}
 </section>
 
-<section class="history-reports">
-    <article class="history-card"><h2>Quick reports</h2><p>Export the selected date range and filters, or use the full <a href="{% url 'monitoring:reports' %}">Reports</a> page for daily/weekly/monthly presets.</p><div class="report-actions"><a href="{% url 'monitoring:export_reports_csv' %}?report_type=custom&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}">Fault summary CSV</a><a href="{% url 'monitoring:export_reports_pdf' %}?report_type=custom&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}">Fault summary PDF</a></div></article>
-    <article class="history-card"><h2>Report schedule</h2><div class="schedule-list"><div><b>Daily summary</b><span>Every day at 08:00</span></div><div><b>Weekly summary</b><span>Every Monday at 08:00</span></div><div><b>Monthly summary</b><span>First day of the month</span></div></div></article>
+<section class="history-reports history-reports-redesign">
+    <article class="history-card history-quick-reports"><div><h2>Quick reports</h2><p>Export the selected date range, or open the full Reports page for period presets.</p></div><div class="report-actions"><a href="{% url 'monitoring:export_reports_csv' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-spreadsheet"></i> Fault summary CSV</a><a href="{% url 'monitoring:export_reports_pdf' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-pdf"></i> Fault summary PDF</a><a class="history-full-reports-link" href="{% url 'monitoring:reports' %}">Open Reports <i class="bi bi-arrow-right"></i></a></div></article>
+    <article class="history-card history-schedule-card"><div><h2>Report schedule</h2><p>Automated delivery is not configured in this application.</p></div><div class="history-schedule-state"><i class="bi bi-clock-history"></i><span><strong>No active schedule</strong><small>Use Quick Reports or generate a report from the Reports page.</small></span></div></article>
 </section>
 {% endblock %}
 
 {% block scripts %}
 {{ history_chart_data|json_script:"history-chart-data" }}
+{% if history_chart_data %}<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var canvas = document.getElementById('history-chart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    var points = JSON.parse(document.getElementById('history-chart-data').textContent || '[]');
+    var dark = document.documentElement.dataset.theme === 'dark';
+    new Chart(canvas, {type:'line',data:{labels:points.map(function(p){return p.period;}),datasets:[{label:'Fault records',data:points.map(function(p){return p.count;}),borderColor:dark?'#47cf8a':'#08794b',backgroundColor:dark?'rgba(71,207,138,.16)':'rgba(8,121,75,.13)',fill:true,tension:.32,pointRadius:3,pointHoverRadius:5,pointBackgroundColor:'#08a455',pointBorderColor:'#fff',pointBorderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:'index'},plugins:{legend:{display:false},tooltip:{callbacks:{title:function(items){return items.length?new Date(items[0].label+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';},label:function(item){return ' '+item.formattedValue+' fault record(s)';}}}},scales:{x:{grid:{color:dark?'rgba(255,255,255,.06)':'rgba(18,57,41,.07)'},ticks:{maxRotation:0,maxTicksLimit:8}},y:{beginAtZero:true,precision:0,ticks:{precision:0},grid:{color:dark?'rgba(255,255,255,.08)':'rgba(18,57,41,.08)'}}}}});
+});
+</script>{% endif %}
 <script>
-document.addEventListener('DOMContentLoaded', () => {
-    const canvas = document.getElementById('history-chart');
-    if (!canvas) return;
-    const points = JSON.parse(document.getElementById('history-chart-data').textContent);
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    if (isDark) {
-        Chart.defaults.color = '#b9cfc5';
-        Chart.defaults.borderColor = '#284438';
-    }
-    new Chart(canvas, { type: 'line', data: { labels: points.map(item => item.period), datasets: [{ label: 'Fault count', data: points.map(item => item.count), borderColor: isDark ? '#f5b400' : '#0d3b2c', backgroundColor: isDark ? 'rgba(245, 180, 0, .12)' : 'rgba(13, 59, 44, .10)', fill: true, tension: .35, pointBackgroundColor: '#f5b400', pointRadius: 3 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: isDark ? '#284438' : '#edf1ef' } }, x: { grid: { display: false } } } } });
+document.addEventListener('DOMContentLoaded', function(){
+    var start=document.getElementById('start_date'), end=document.getElementById('end_date'), form=document.getElementById('history-filter');
+    if(start&&end){start.addEventListener('change',function(){end.min=start.value;});if(start.value)end.min=start.value;}
+    if(form)form.addEventListener('submit',function(event){if(start&&end&&start.value&&end.value&&end.value<start.value){event.preventDefault();end.setCustomValidity('End date must be the same as or later than start date.');end.reportValidity();}else if(end){end.setCustomValidity('');}});
 });
 </script>
 {% endblock %}

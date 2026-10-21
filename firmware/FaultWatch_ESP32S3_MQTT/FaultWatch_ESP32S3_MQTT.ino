@@ -52,8 +52,8 @@ unsigned long lastWiFiCheck = 0;
 const unsigned long WIFI_CHECK_INTERVAL = 5000;
 
 
-#define SDA_PIN 8
-#define SCL_PIN 9
+// #define SDA_PIN 8
+// #define SCL_PIN 9
 
 #define LCD_ADDRESS 0x27
 
@@ -134,24 +134,12 @@ const unsigned long CURRENT_MEASUREMENT_TIME_US =
 // =====================================================
 // VOLTAGE RMS MEASUREMENT
 // =====================================================
-//
-// We measure several complete AC cycles.
-//
-// 400 ms at 50 Hz = 20 cycles
-//
-// =====================================================
-
-const unsigned long VOLTAGE_MEASUREMENT_TIME_US =
-    400000;
-
-
+const unsigned long VOLTAGE_MEASUREMENT_TIME_US = 400000;
 // =====================================================
 // ADC OVERSAMPLING
 // =====================================================
 
 const int OVERSAMPLE_COUNT = 2;
-
-
 // =====================================================
 // CURRENT CALIBRATION
 // =====================================================
@@ -160,8 +148,6 @@ float offsetR = 0.0;
 float offsetY = 0.0;
 float offsetB = 0.0;
 float offsetN = 0.0;
-
-
 // =====================================================
 // CURRENT SENSOR NOISE
 // =====================================================
@@ -249,8 +235,8 @@ const float CAL_LLL_INTERCEPT_OHM = 0.0;
 // can be tuned separately.
 // =====================================================
 
-const float FAULT_CURRENT_THRESHOLD_MA = 30.0;
-const float GROUND_CURRENT_THRESHOLD_MA = 30.0;
+const float FAULT_CURRENT_THRESHOLD_MA = 90.0;
+const float GROUND_CURRENT_THRESHOLD_MA = 50.0;
 
 
 // =====================================================

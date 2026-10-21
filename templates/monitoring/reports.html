@@ -40,10 +40,10 @@
     </div>
 
     <section class="history-kpis report-summary-kpis">
-        <article class="history-kpi"><span>Average load</span><strong>{{ summary.avg_load }}%</strong><small>Across the period</small></article>
-        <article class="history-kpi"><span>Peak load</span><strong>{{ summary.peak_load }}%</strong><small>Highest recorded</small></article>
-        <article class="history-kpi"><span>Total energy</span><strong>{{ summary.total_energy_kwh }} kWh</strong><small>All radial distributors combined</small></article>
-        <article class="history-kpi"><span>Avg frequency</span><strong>{{ summary.freq_avg }} Hz</strong><small>{% if summary.freq_min %}{{ summary.freq_min }}&ndash;{{ summary.freq_max }} Hz range{% else %}No data{% endif %}</small></article>
+        <article class="history-kpi"><span>Average load</span><strong>{% if summary.avg_load is not None %}{{ summary.avg_load }}%{% else %}No data{% endif %}</strong><small>Across the period</small></article>
+        <article class="history-kpi"><span>Peak load</span><strong>{% if summary.peak_load is not None %}{{ summary.peak_load }}%{% else %}No data{% endif %}</strong><small>Highest recorded</small></article>
+        <article class="history-kpi"><span>Total energy</span><strong>{% if summary.total_energy_kwh is not None %}{{ summary.total_energy_kwh }} kWh{% else %}No data{% endif %}</strong><small>All radial distributors combined</small></article>
+        <article class="history-kpi"><span>Avg frequency</span><strong>{% if summary.freq_avg is not None %}{{ summary.freq_avg }} Hz{% else %}No data{% endif %}</strong><small>{% if summary.freq_min is not None %}{{ summary.freq_min }}&ndash;{{ summary.freq_max }} Hz range{% else %}No data{% endif %}</small></article>
     </section>
 </section>
 </section>
@@ -52,7 +52,7 @@
     <article class="history-card history-chart-card">
         <h2>Faults over the period</h2>
         <p>Daily fault count for the selected range.</p>
-        <div class="history-chart-wrap"><canvas id="report-trend-chart"></canvas></div>
+        {% if summary.daily_trend %}<div class="history-chart-wrap"><canvas id="report-trend-chart"></canvas></div>{% else %}<div class="history-chart-empty"><i class="bi bi-bar-chart-line"></i><strong>No fault events in this period</strong><span>There is no recorded fault telemetry in the selected range.</span></div>{% endif %}
     </article>
     <article class="history-card">
         <h2>Faults by severity</h2>

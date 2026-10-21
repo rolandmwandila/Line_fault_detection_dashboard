@@ -1,234 +1,114 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block content %}
-<!-- ========================= PAGE HEADER / TOOLBAR ========================= -->
-<div class="workspace-heading">
+<section class="workspace-heading net-page-heading">
     <div>
         <h1>Distribution Network</h1>
-        <p>Radial distributor topology, live line health and geographic layout from {{ substation.name|default:'the source substation' }}.</p>
+        <p>Radial distributor topology, line health and geographic layout from {{ substation.name }}.</p>
     </div>
-    <div class="net-toolbar">
+    <form class="net-toolbar" method="get" action="{% url 'monitoring:distribution_network' %}">
         <div class="live-filter-field">
-            <label>Focus Distributor</label>
-            <select onchange="if (this.value) { window.location.search = '?feeder=' + this.value; } else { window.location.search = ''; }">
-            <option value="">All distributors</option>
-                {% for f in feeders %}
-                    <option value="{{ f.id }}" {% if selected_feeder.id == f.id %}selected{% endif %}>{{ f.name }}</option>
-                {% endfor %}
+            <label for="net-focus">Focus Distributor</label>
+            <select id="net-focus" name="feeder" onchange="this.form.submit()">
+                <option value="">All distributors</option>
+                {% for f in feeders %}<option value="{{ f.id }}" {% if request.GET.feeder == f.id %}selected{% endif %}>{{ f.id }} · {{ f.name }}</option>{% endfor %}
             </select>
         </div>
         <a href="{% url 'monitoring:fault_history' %}" class="btn btn-outline-custom"><i class="bi bi-clock-history"></i> Fault History</a>
-    </div>
-</div>
+    </form>
+</section>
 
-<!-- ========================= KPI STRIP ========================= -->
-<div class="kpi-grid net-kpi-grid">
-    <div class="kpi-card">
-        <div class="kpi-card-top"><i class="bi bi-signpost-split"></i></div>
-        <span class="kpi-label">Total Distributors</span>
-        <strong class="kpi-value">{{ network_kpis.total_feeders|default:'--' }}</strong>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-card-top"><i class="bi bi-check-circle"></i></div>
-        <span class="kpi-label">Distributors Online</span>
-        <strong class="kpi-value">{{ network_kpis.online_feeders|default:'--' }}</strong>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-card-top"><i class="bi bi-rulers"></i></div>
-        <span class="kpi-label">Total Length</span>
-        <strong class="kpi-value">{{ network_kpis.total_length_km|default:'--' }}<span class="kpi-unit">km</span></strong>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-card-top"><i class="bi bi-grid-3x3-gap"></i></div>
-        <span class="kpi-label">Sections Monitored</span>
-        <strong class="kpi-value">{{ network_kpis.sections_monitored|default:'--' }}</strong>
-    </div>
-    <div class="kpi-card kpi-fault">
-        <div class="kpi-card-top"><i class="bi bi-exclamation-triangle"></i></div>
-        <span class="kpi-label">Active Faults</span>
-        <strong class="kpi-value">{{ network_kpis.active_faults|default:'0' }}</strong>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-card-top"><i class="bi bi-hdd-network"></i></div>
-        <span class="kpi-label">Devices Online</span>
-        <strong class="kpi-value">{{ network_kpis.devices_online|default:'--' }}<span class="kpi-unit">/{{ network_kpis.devices_total|default:'--' }}</span></strong>
-    </div>
-</div>
+<section class="kpi-grid net-kpi-grid" aria-label="Network summary">
+    <article class="kpi-card"><div class="kpi-card-top"><i class="bi bi-signpost-split"></i></div><span class="kpi-label">Total Distributors</span><strong class="kpi-value">{{ network_kpis.total_feeders }}</strong></article>
+    <article class="kpi-card"><div class="kpi-card-top"><i class="bi bi-check-circle"></i></div><span class="kpi-label">Distributors Online</span><strong class="kpi-value">{{ network_kpis.online_feeders }} / {{ network_kpis.total_feeders }}</strong></article>
+    <article class="kpi-card"><div class="kpi-card-top"><i class="bi bi-rulers"></i></div><span class="kpi-label">Total Length</span><strong class="kpi-value">{% if network_kpis.total_length_km != None %}{{ network_kpis.total_length_km|floatformat:1 }}<span class="kpi-unit">km</span>{% else %}--{% endif %}</strong></article>
+    <article class="kpi-card"><div class="kpi-card-top"><i class="bi bi-grid-3x3-gap"></i></div><span class="kpi-label">Sections Monitored</span><strong class="kpi-value">{% if network_kpis.sections_monitored != None %}{{ network_kpis.sections_monitored }}{% else %}--{% endif %}</strong></article>
+    <article class="kpi-card kpi-fault"><div class="kpi-card-top"><i class="bi bi-exclamation-triangle"></i></div><span class="kpi-label">Active Faults</span><strong class="kpi-value">{{ network_kpis.active_faults }}</strong></article>
+    <article class="kpi-card"><div class="kpi-card-top"><i class="bi bi-hdd-network"></i></div><span class="kpi-label">Devices Online</span><strong class="kpi-value">{{ network_kpis.devices_online }} / {{ network_kpis.devices_total }}</strong></article>
+</section>
 
-<!-- ========================= FEEDER DETAIL + MAP/LIST ========================= -->
-<div class="net-main-grid">
-    <!-- Left: selected radial distributor detail + compact monitoring points -->
-    <div class="net-left-col">
-    <div class="card net-detail-card">
+<section class="net-primary-grid">
+    <article class="card net-diagram-card">
         <div class="card-body">
-            <div class="net-feeder-header">
-                <div class="net-feeder-title">
-                        <h5>{{ selected_feeder.name|default:'All distributors' }}</h5>
-                    {% if selected_feeder.status == 'fault' %}
-                        <span class="severity-badge severity-critical">Fault</span>
-                    {% elif selected_feeder.status == 'offline' %}
-                        <span class="severity-badge severity-offline">Offline</span>
-                    {% else %}
-                        <span class="severity-badge severity-ok">Healthy</span>
-                    {% endif %}
-                </div>
-                <small class="text-muted">Last updated {{ selected_feeder.last_updated|date:'H:i:s'|default:'--' }}</small>
+            <div class="net-card-heading">
+                <div><h2>Distribution Network Diagram</h2><p>Configured radial connections and available telemetry.</p></div>
+                <div class="net-legend"><span><i class="is-ok"></i> Energized</span><span><i class="is-fault"></i> Fault</span><span><i class="is-offline"></i> Offline / unavailable</span></div>
             </div>
-
-            <div class="net-feeder-meta">
-                <div>
-                    <strong>{{ selected_feeder.length_km|default:'--' }} km</strong>
-                    <span>Length</span>
+            <div class="net-topology" aria-label="Single-line distribution topology">
+                <div class="net-transformer-block">
+                    <svg class="net-transformer-symbol" viewBox="0 0 64 56" role="img" aria-label="Transformer symbol">
+                        <path d="M3 28h13m32 0h13M16 8v40m32-40v40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                        <circle cx="25" cy="19" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25" cy="37" r="8" fill="none" stroke="currentColor" stroke-width="3"/>
+                        <circle cx="39" cy="19" r="8" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="39" cy="37" r="8" fill="none" stroke="currentColor" stroke-width="3"/>
+                    </svg>
+                    <strong>{{ substation.name }}</strong><span>{{ substation.source_voltage }} → {{ substation.distribution_voltage }}</span><small>{{ substation.transformer_id }}</small>
                 </div>
-                <div>
-                    <strong>{{ selected_feeder.load_pct|floatformat:1|default:'--' }}%</strong>
-                    <span>Load</span>
-                </div>
-                <div>
-                    <strong>{{ selected_feeder.voltage|floatformat:1|default:'--' }} V</strong>
-                    <span>Voltage</span>
-                </div>
-                <div>
-                    <strong>{{ selected_feeder.current|floatformat:1|default:'--' }} A</strong>
-                    <span>Current</span>
-                </div>
-                <div>
-                    <strong>{{ selected_feeder.power|floatformat:1|default:'--' }} W</strong>
-                    <span>Power</span>
+                <div class="net-bus-block"><span>400 V bus</span><i></i><small>Topology beyond configured routes unavailable</small></div>
+                <div class="net-branch-list">
+                    {% for f in feeders %}
+                    <a class="net-branch status-{{ f.status }} {% if request.GET.feeder == f.id %}is-selected{% endif %}" href="?feeder={{ f.id }}" data-feeder-select="{{ f.id }}">
+                        <span class="net-branch-tap" aria-hidden="true"></span><span class="net-branch-line" aria-hidden="true"></span>
+                        <span class="net-branch-id">{{ f.id }}</span>
+                        <span class="net-branch-info"><strong>{{ f.name }}</strong><small>{{ f.endpoint_name }} · {% if f.length_km != None %}{{ f.length_km|floatformat:1 }} km{% else %}route length unavailable{% endif %}</small>
+                            <small class="net-branch-state">{{ f.status_label }}{% if f.device %} · {{ f.device.identifier }}{% else %} · no assigned device{% endif %}</small></span>
+                        <span class="net-branch-reading">{% if f.reading %}{{ f.voltage|floatformat:1 }} V · {{ f.current|floatformat:1 }} A{% else %}Measurements unavailable{% endif %}</span>
+                    </a>
+                    {% endfor %}
                 </div>
             </div>
-
-            {% if all_distributors %}
-            <!-- Electrical single-line: one source bus feeding all radial distributors. -->
-            <section class="radial-topology" aria-label="Radial distribution topology">
-                <div class="topology-heading">
-                    <div><span class="topology-kicker">Live single-line diagram</span><h6>Feeder taps and monitored load areas</h6></div>
-                    <span class="topology-live"><i></i> Live telemetry</span>
-                </div>
-                <div class="topology-canvas">
-                    <div class="source-equipment">
-                        <div class="source-symbol"><i class="bi bi-lightning-charge-fill"></i></div>
-                        <strong>{{ substation.name|default:'Source substation' }}</strong><span>11 kV incoming supply</span><small><b>0.0 km</b> chainage</small>
-                    </div>
-                    <div class="source-feeder"><span class="source-feeder-label">MAIN FEEDER BUS</span><span class="bus-distance">0.0 km</span></div>
-                    <div class="radial-branches">
-                        {% for f in feeders %}
-                        <article class="radial-branch status-{{ f.status }}">
-                            <div class="tap-point" title="Feeder tap point"></div><div class="branch-conductor" aria-hidden="true"><span></span><span></span><span></span></div>
-                            <div class="branch-content">
-                                <div class="branch-title-row"><span class="branch-code">{{ f.id }}</span><strong>{% if forloop.counter == 1 %}Industrial{% elif forloop.counter == 2 %}Residential{% else %}Commercial{% endif %} distributor</strong>{% if f.status == 'fault' %}<span class="branch-state state-fault">Fault isolated</span>{% elif f.status == 'offline' %}<span class="branch-state state-offline">De-energized</span>{% else %}<span class="branch-state state-live">Energized</span>{% endif %}</div>
-                                <div class="branch-line"><span class="chainage start">0 km</span><span class="distance-tick"><i></i> {{ f.length_km|default:'--' }} km</span><span class="chainage end">{{ f.length_km|default:'--' }} km</span></div>
-                                <div class="branch-detail"><span><i class="bi bi-signpost-2"></i> {% if forloop.counter == 1 %}Industrial estate{% elif forloop.counter == 2 %}Residential east{% else %}Commercial centre{% endif %}</span><span><i class="bi bi-speedometer2"></i> {{ f.load_pct|floatformat:0|default:'--' }}% load</span></div>
-                            </div>
-                            <div class="sensor-drop {% if forloop.counter == 1 and industrial_sensor_online %}is-active{% else %}is-unconnected{% endif %}"{% if forloop.counter == 1 %} data-industrial-sensor{% endif %} title="{% if forloop.counter == 1 %}ESP32 and line sensor connection state{% else %}No sensor is connected to this line{% endif %}"><span class="sensor-lead"></span><span class="sensor-icon"><i class="bi {% if forloop.counter == 1 %}bi-cpu{% else %}bi-cpu-fill{% endif %}"></i></span><span class="sensor-copy">{% if forloop.counter == 1 %}ESP32 + SENSOR<br><b data-industrial-sensor-label>{% if industrial_sensor_online %}ACTIVE{% else %}NOT CONNECTED{% endif %}</b>{% else %}SENSOR<br><b>NOT CONNECTED</b>{% endif %}</span></div>
-                            <div class="load-endpoint" title="{% if forloop.counter == 1 %}Industrial estate endpoint{% elif forloop.counter == 2 %}Residential east endpoint{% else %}Commercial centre endpoint{% endif %}"><i class="bi {% if forloop.counter == 1 %}bi-buildings{% elif forloop.counter == 2 %}bi-houses{% else %}bi-shop{% endif %}"></i></div>
-                        </article>
-                        {% endfor %}
-                    </div>
-                </div>
-                <div class="topology-key" aria-label="Topology key"><span><i class="key-line energized"></i> Energized line</span><span><i class="key-line faulted"></i> Fault / isolated section</span><span><i class="key-dot"></i> Feeder tap point</span><span><i class="key-sensor"></i> Connected sensor</span><span><i class="key-tick"></i> Distance chainage</span></div>
-            </section>
-            {% elif selected_feeder.id == 'F1' %}
-                {% with industrial=selected_feeder source_name=substation.name %}{% include 'includes/industrial_distributor_schematic.html' %}{% endwith %}
-            {% endif %}
-
-            <!-- Section-by-section table -->
-            <div class="net-section-table-wrap">
-                <h6>Section Breakdown</h6>
-                <table class="history-table">
-                    <thead>
-                        <tr>
-                            <th>Section</th>
-                            <th>Distance</th>
-                            <th>Status</th>
-                            <th>Voltage</th>
-                            <th>Current</th>
-                            <th>Last Update</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for section in selected_feeder.sections %}
-                            <tr>
-                                <td>Section {{ forloop.counter }}</td>
-                                <td>{{ section.distance_km|default:2 }} km</td>
-                                <td>
-                                    {% if section.status == 'fault' %}
-                                        <span class="severity-badge severity-critical">Fault</span>
-                                    {% else %}
-                                        <span class="severity-badge severity-ok">Healthy</span>
-                                    {% endif %}
-                                </td>
-                                <td>{{ section.voltage|floatformat:1|default:'--' }} V</td>
-                                <td>{{ section.current|floatformat:2|default:'--' }} A</td>
-                                <td>{{ section.last_updated|date:'H:i:s'|default:'--' }}</td>
-                            </tr>
-                        {% empty %}
-                            <tr><td colspan="6" class="history-empty">No section telemetry available.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <p class="net-data-note"><i class="bi bi-info-circle"></i> Only the configured F1 route has geographic coordinates and a measured span. Other routes and section boundaries need network records before they can be drawn.</p>
         </div>
-    </div>
+    </article>
 
-    </div>
-
-    <!-- Right: map + radial distributor list -->
-    <div class="net-side-col">
-        <div class="card net-map-card">
-            <div class="card-body">
-                <div class="section-heading">
-                    <div>
-                    <h5 class="card-title mb-0">Distributor Map</h5>
-                        <small class="text-muted">400 V line span measured from transformer to endpoint</small>
-                    </div>
-                    <i class="bi bi-geo-alt text-muted"></i>
-                </div>
-                <div class="net-map-stage mt-3">
-                    <div id="feeder-map" class="net-map-wrap" data-selected-feeder="{{ selected_feeder.id|default:'' }}">
-                        <div class="net-map-fallback" data-map-fallback>
-                            <i class="bi bi-geo-alt" style="font-size:22px;"></i>
-                            Map will render once a valid Google Maps API key is configured.
-                        </div>
-                    </div>
-                    <div class="map-status-panel">
-                        <span class="map-panel-label">Focused distributor</span>
-                        <strong>{{ selected_feeder.id|default:'--' }} · {{ selected_feeder.length_km|default:'--' }} km</strong>
-                        <span class="map-panel-state status-{{ selected_feeder.status|default:'offline' }}"><i></i>{% if selected_feeder.status == 'fault' %}Fault route{% elif selected_feeder.status == 'offline' %}Offline route{% else %}Energized route{% endif %}</span>
-                    </div>
-                    <span class="map-north"><i class="bi bi-compass"></i> N</span>
-                </div>
-                <div class="distribution-legend net-map-legend">
-                    <span><i class="is-substation"></i> 11 kV feeder tap / transformer</span>
-                    <span><i class="is-ok"></i> Healthy distributor</span>
-                    <span><i class="is-fault"></i> Fault detected</span>
-                    <span><i class="is-offline"></i> Offline</span>
-                </div>
-            </div>
-        </div>
-
-    </div>
-</div>
-
-<!-- ========================= FULL-WIDTH RECENT EVENTS ========================= -->
-<div class="card net-events-card">
+    <article class="card net-map-card">
         <div class="card-body">
-            <div class="section-heading">
-                <div>
-                    <h5 class="card-title mb-0">Recent Fault Events</h5>
-                    <small class="text-muted">{{ selected_feeder.name|default:'This radial distributor' }} &middot; latest activity</small>
+            <div class="net-card-heading"><div><h2>Distributor Map</h2><p>Street map · configured transformer and route coordinates</p></div><i class="bi bi-geo-alt"></i></div>
+            <div class="net-map-stage">
+                <div id="feeder-map" class="net-map-wrap" data-selected-feeder="{{ request.GET.feeder|default:'' }}" aria-label="Street map showing configured distributor locations">
+                    <div class="net-map-fallback" data-map-fallback><i class="bi bi-map"></i><strong>Map unavailable</strong><span>Configure Google Maps access to view the existing street map and route.</span></div>
                 </div>
-                <a href="{% url 'monitoring:fault_history' %}" class="btn btn-sm btn-outline-custom">View all</a>
+                <div class="map-type-toggle" role="group" aria-label="Map view">
+                    <button type="button" class="is-active" data-map-type="roadmap" aria-pressed="true">Default</button>
+                    <button type="button" data-map-type="satellite" aria-pressed="false">Satellite</button>
+                </div>
+                <div class="map-status-panel"><span class="map-panel-label">{% if request.GET.feeder %}Focused distributor{% else %}Configured route{% endif %}</span><strong>{% if request.GET.feeder %}{{ selected_feeder.id }}{% else %}F1{% endif %} · {% if selected_feeder.length_km != None %}{{ selected_feeder.length_km|floatformat:1 }} km{% else %}--{% endif %}</strong><span class="map-panel-state status-{{ selected_feeder.status }}"><i></i>{{ selected_feeder.status_label }}</span></div>
+                <span class="map-north"><i class="bi bi-compass"></i> N</span>
             </div>
-            <ul class="event-feed mt-3">{% for event in selected_feeder.events %}<li class="event-item level-{{ event.level }}">
-                        <span class="event-dot"></span>
-                        <div>
-                            <p>{{ event.message }}</p>
-                            <time>{{ event.timestamp|date:'H:i:s' }}</time>
-                        </div>
-                    </li>{% empty %}<li class="event-empty">No recent faults on this radial distributor.</li>{% endfor %}</ul>
+            <div class="net-map-legend"><span><i class="is-transformer"></i> Transformer</span><span><i class="is-ok"></i> Energized</span><span><i class="is-fault"></i> Fault</span><span><i class="is-offline"></i> Offline / unavailable</span></div>
         </div>
-</div>
+    </article>
+</section>
+
+<section class="net-lower-grid">
+    <article class="card net-overview-card"><div class="card-body">
+        <div class="net-card-heading"><div><h2>Distributors Overview</h2><p>Status and electrical parameters from assigned devices.</p></div></div>
+        <div class="table-responsive net-table-scroll"><table class="table net-data-table"><thead><tr><th>ID</th><th>Name</th><th>Distance</th><th>Load</th><th>Voltage</th><th>Current</th><th>Status</th></tr></thead><tbody>
+        {% for f in feeders %}<tr class="{% if request.GET.feeder == f.id %}is-selected{% endif %}"><td><a class="net-id-link" href="?feeder={{ f.id }}">{{ f.id }}</a></td><td><a class="net-row-link" href="?feeder={{ f.id }}">{{ f.name }}</a></td><td>{% if f.length_km != None %}{{ f.length_km|floatformat:1 }} km{% else %}--{% endif %}</td><td>{% if f.load_pct != None %}{{ f.load_pct|floatformat:0 }}%{% else %}--{% endif %}</td><td>{% if f.voltage != None %}{{ f.voltage|floatformat:1 }} V{% else %}--{% endif %}</td><td>{% if f.current != None %}{{ f.current|floatformat:1 }} A{% else %}--{% endif %}</td><td><span class="net-state-pill state-{{ f.status }}"><i></i>{{ f.status_label }}</span></td></tr>{% endfor %}
+        </tbody></table></div>
+    </div></article>
+
+    <article class="card net-details-card"><div class="card-body">
+        <div class="net-card-heading"><div><h2>Selected Distributor Details</h2><p>{{ selected_details.id }} · {{ selected_details.name }}</p></div><span class="net-state-pill state-{{ selected_details.status }}"><i></i>{{ selected_details.status_label }}</span></div>
+        <dl class="net-detail-list">
+            <div><dt>Distance from transformer</dt><dd>{% if selected_details.length_km != None %}{{ selected_details.length_km|floatformat:1 }} km{% else %}Unavailable{% endif %}</dd></div>
+            <div><dt>Load percentage</dt><dd>{% if selected_details.load_pct != None %}{{ selected_details.load_pct|floatformat:1 }}%{% else %}Unavailable{% endif %}</dd></div>
+            {% for phase, values in selected_details.phase_values.items %}<div><dt>Phase {{ phase }} voltage / current</dt><dd>{% if values.voltage != None %}{{ values.voltage|floatformat:1 }} V / {{ values.current|floatformat:2 }} A{% else %}Unavailable{% endif %}</dd></div>{% endfor %}
+            <div><dt>Active power</dt><dd>{% if selected_details.power != None %}{{ selected_details.power|floatformat:1 }} W{% else %}Unavailable{% endif %}</dd></div>
+            <div><dt>Device status</dt><dd>{% if selected_details.device %}{% if selected_details.device_online %}Online{% else %}Offline{% endif %}{% else %}No assigned device{% endif %}</dd></div>
+            <div><dt>Last update</dt><dd>{% if selected_details.last_updated %}{{ selected_details.last_updated|date:'d M Y H:i:s' }}{% else %}Unavailable{% endif %}</dd></div>
+            {% if selected_details.reading.fault_status %}<div><dt>Latest fault</dt><dd>{{ selected_details.reading.fault_type|default:'Fault' }} · {{ selected_details.reading.timestamp|date:'d M Y H:i:s' }}</dd></div>{% endif %}
+        </dl>
+    </div></article>
+
+    <article class="card net-faults-card"><div class="card-body">
+        <div class="net-card-heading"><div><h2>Recent Faults</h2><p>Recorded fault telemetry.</p></div><a href="{% url 'monitoring:fault_history' %}" class="net-view-all">View All</a></div>
+        <div class="table-responsive net-table-scroll"><table class="table net-data-table net-fault-table"><thead><tr><th>Time</th><th>Distributor / device</th><th>Type</th><th>Status</th></tr></thead><tbody>
+        {% for fault in recent_faults %}<tr><td><a href="{% url 'monitoring:fault_detail' fault.id %}">{{ fault.timestamp|date:'d M Y H:i' }}</a></td><td>{{ fault.distributor }}<small>{{ fault.device_name }}</small></td><td>{{ fault.fault_type }}</td><td><span class="net-fault-status {% if fault.status == 'Active' %}is-active{% else %}is-cleared{% endif %}">{{ fault.status }}</span></td></tr>
+        {% empty %}<tr><td colspan="4" class="net-empty-state">No fault records are available.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </div></article>
+</section>
 {% endblock %}
 
 {% block scripts %}
@@ -236,211 +116,96 @@
 {{ substation|json_script:"substation-data" }}
 <script>
     window.FaultWatch = window.FaultWatch || {};
-
-    // Simple client-side filter for the feeder list — no reload needed.
-    window.FaultWatch.filterFeederList = function (query) {
-        query = (query || '').trim().toLowerCase();
-        document.querySelectorAll('[data-feeder-list] [data-feeder-name]').forEach(function (item) {
-            var match = item.getAttribute('data-feeder-name').indexOf(query) !== -1;
-            item.style.display = match ? '' : 'none';
-        });
-    };
-
-    // The industrial sensor follows the actual ESP32 heartbeat, not sample feeder state.
-    window.FaultWatch.refreshIndustrialSensor = function () {
-        var sensor = document.querySelector('[data-industrial-sensor]');
-        if (!sensor) { return; }
-        var devicesApi = (window.FaultWatch.config && window.FaultWatch.config.urls.devicesApi) || '/api/devices/';
-        fetch(devicesApi, { cache: 'no-store' })
-            .then(function (response) { if (!response.ok) { throw new Error('status unavailable'); } return response.json(); })
-            .then(function (data) {
-                var active = Boolean(data.online);
-                sensor.classList.toggle('is-active', active);
-                sensor.classList.toggle('is-unconnected', !active);
-                var label = sensor.querySelector('[data-industrial-sensor-label]');
-                if (label) { label.textContent = active ? 'ACTIVE' : 'NOT CONNECTED'; }
-            })
-            .catch(function () {
-                sensor.classList.remove('is-active'); sensor.classList.add('is-unconnected');
-                var label = sensor.querySelector('[data-industrial-sensor-label]');
-                if (label) { label.textContent = 'NOT CONNECTED'; }
-            });
-    };
-    window.FaultWatch.refreshIndustrialSensor();
-    setInterval(window.FaultWatch.refreshIndustrialSensor, 5000);
-
     window.FaultWatch.initFeederMap = function () {
-        var mapEl = document.getElementById('feeder-map');
-        if (!mapEl || typeof google === 'undefined' || !google.maps) { return; }
-        var fallback = mapEl.querySelector('[data-map-fallback]');
-        if (fallback) { fallback.remove(); }
-
-        var substation = JSON.parse(document.getElementById('substation-data').textContent || 'null') || {};
+        var el = document.getElementById('feeder-map');
+        if (!el || !window.google || !google.maps) return;
+        var fallback = el.querySelector('[data-map-fallback]');
+        if (fallback) fallback.remove();
+        var station = JSON.parse(document.getElementById('substation-data').textContent || '{}');
         var feeders = JSON.parse(document.getElementById('feeders-geo-data').textContent || '[]');
-        var selectedId = mapEl.getAttribute('data-selected-feeder');
-
-        var statusColor = { ok: '#16a34a', fault: '#e8503f', offline: '#6b7d76' };
-
-        var center = (substation.lat && substation.lng)
-            ? { lat: substation.lat, lng: substation.lng }
-            : { lat: 0, lng: 0 };
-
-        var map = new google.maps.Map(mapEl, {
-            center: center,
-            zoom: 13,
-            disableDefaultUI: true,
-            zoomControl: true,
-            fullscreenControl: true,
-            streetViewControl: false,
-            mapTypeControl: false,
-            styles: [
-                { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-                { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-                { featureType: 'landscape', stylers: [{ color: '#edf3ef' }] },
-                { featureType: 'water', stylers: [{ color: '#cfe4dd' }] },
-                { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
-                { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#75847d' }] }
-            ]
-        });
-
-        if (substation.lat && substation.lng) {
-            var tapMarker = new google.maps.Marker({
-                position: center,
-                map: map,
-                title: (substation.transformer_id || 'TX-01') + ' - 11 kV / 0.4 kV transformer',
-                icon: {
-                    path: google.maps.SymbolPath.CIRCLE,
-                    scale: 9,
-                    fillColor: '#0d3b2c',
-                    fillOpacity: 1,
-                    strokeColor: '#fff',
-                    strokeWeight: 2
-                }
-            });
-            var tapInfoWindow = new google.maps.InfoWindow({
-                content: '<strong>' + (substation.transformer_id || 'TX-01') + '</strong><br>' +
-                    (substation.name || 'Source point') + ' feeder tap<br>' +
-                    'Step-down transformer: 11 kV / 0.4 kV'
-            });
-            tapMarker.addListener('click', function () {
-                tapInfoWindow.open(map, tapMarker);
-            });
-        }
-
-        var bounds = new google.maps.LatLngBounds();
-        if (substation.lat && substation.lng) { bounds.extend(center); }
-        var focusBounds = new google.maps.LatLngBounds();
-
-        function pointAtLineDistance(path, distanceKm, lineLengthKm) {
-            if (path.length < 2 || !lineLengthKm) { return null; }
-            var ratio = Math.max(0, Math.min(distanceKm / lineLengthKm, 1));
-            var target = ratio * (path.length - 1);
-            var segment = Math.min(Math.floor(target), path.length - 2);
-            var progress = target - segment;
-            var start = path[segment];
-            var end = path[segment + 1];
-            return {
-                lat: start.lat + (end.lat - start.lat) * progress,
-                lng: start.lng + (end.lng - start.lng) * progress
-            };
-        }
-
-        feeders.forEach(function (feeder) {
-            if (!feeder.path || !feeder.path.length) { return; }
-            var isSelected = String(feeder.id) === String(selectedId);
-            var path = feeder.path.map(function (pt) { return { lat: pt[0], lng: pt[1] }; });
-
-            var routeColor = feeder.status === 'fault' ? statusColor.ok : (statusColor[feeder.status] || statusColor.ok);
-            var polyline = new google.maps.Polyline({
-                path: path,
-                strokeColor: routeColor,
-                strokeOpacity: isSelected ? 1 : 0.55,
-                strokeWeight: isSelected ? 5 : 3,
-                map: map
-            });
-
-            if (feeder.status === 'fault' && feeder.fault_distance_km !== null && feeder.fault_distance_km !== undefined) {
-                var faultPosition = pointAtLineDistance(path, Number(feeder.fault_distance_km), Number(feeder.length_km));
-                if (faultPosition) {
-                    var faultPath = path.slice(0, Math.max(1, Math.ceil((Number(feeder.fault_distance_km) / Number(feeder.length_km)) * (path.length - 1))));
-                    faultPath.push(faultPosition);
-                    new google.maps.Polyline({
-                        path: faultPath,
-                        strokeColor: statusColor.fault,
-                        strokeOpacity: isSelected ? 1 : 0.55,
-                        strokeWeight: isSelected ? 5 : 3,
-                        map: map
-                    });
-                }
-            }
-
-            var infoWindow = new google.maps.InfoWindow({
-                content: '<strong>' + feeder.name + '</strong><br>' +
-                    (feeder.distribution_voltage || '400 V') + ' radial distributor from ' +
-                    (feeder.source_voltage || '11 kV') + ' tap<br>' +
-                    'Endpoint: ' + (feeder.endpoint_name || 'End of line') + '<br>' +
-                    'Transformer-to-endpoint span: ' + (feeder.length_km !== undefined ? feeder.length_km.toFixed(1) + ' km' : '—') + '<br>' +
-                    'Status: ' + feeder.status + '<br>' +
-                    (feeder.load_pct !== undefined ? 'Load: ' + feeder.load_pct + '%' : '')
-            });
-            polyline.addListener('click', function (evt) {
-                infoWindow.setPosition(evt.latLng);
-                infoWindow.open(map);
-            });
-
-            var endpoint = path[path.length - 1];
-            new google.maps.Marker({
-                position: endpoint,
-                map: map,
-                title: feeder.endpoint_name || (feeder.name + ' endpoint'),
-                label: { text: feeder.endpoint_name || 'End', color: '#ffffff', fontSize: '9px', fontWeight: '700' },
-                icon: {
-                    path: google.maps.SymbolPath.CIRCLE,
-                    scale: isSelected ? 11 : 9,
-                    fillColor: statusColor[feeder.status] || statusColor.ok,
-                    fillOpacity: 1,
-                    strokeColor: '#ffffff',
-                    strokeWeight: 2
-                }
-            });
-
-            path.forEach(function (pt) {
-                bounds.extend(pt);
-                if (isSelected) { focusBounds.extend(pt); }
-            });
-
-            (feeder.faults || []).forEach(function (fault) {
-                var position = fault.lat !== undefined && fault.lng !== undefined
-                    ? { lat: fault.lat, lng: fault.lng }
-                    : pointAtLineDistance(path, fault.distance_km, feeder.length_km);
-                if (!position) { return; }
-                new google.maps.Marker({
-                    position: position,
-                    map: map,
-                    title: 'Fault — ' + (fault.label || feeder.name),
-                    icon: {
-                        path: google.maps.SymbolPath.CIRCLE,
-                        scale: 7,
-                        fillColor: statusColor.fault,
-                        fillOpacity: 1,
-                        strokeColor: '#fff',
-                        strokeWeight: 2
-                    }
+        var selected = el.dataset.selectedFeeder;
+        var colors = {ok:'#089b58', fault:'#e52f28', offline:'#71817b', unavailable:'#71817b', deenergized:'#b7791f', warning:'#d38d08'};
+        var center = {lat:Number(station.lat), lng:Number(station.lng)};
+        var map = new google.maps.Map(el, {center:center, zoom:14, disableDefaultUI:true, zoomControl:true, fullscreenControl:true, streetViewControl:false, mapTypeControl:false, mapTypeId:google.maps.MapTypeId.ROADMAP});
+        var mapTypeButtons = document.querySelectorAll('[data-map-type]');
+        mapTypeButtons.forEach(function(button){
+            button.addEventListener('click',function(){
+                var satellite = button.dataset.mapType === 'satellite';
+                map.setMapTypeId(satellite ? google.maps.MapTypeId.SATELLITE : google.maps.MapTypeId.ROADMAP);
+                mapTypeButtons.forEach(function(option){
+                    var active = option === button;
+                    option.classList.toggle('is-active',active);
+                    option.setAttribute('aria-pressed',active ? 'true' : 'false');
                 });
             });
         });
-
-        if (!focusBounds.isEmpty()) {
-            map.fitBounds(focusBounds);
-        } else if (!bounds.isEmpty()) {
-            map.fitBounds(bounds);
+        var stationMarker = new google.maps.Marker({position:center,map:map,title:station.name+' · 11 kV / 400 V',icon:{url:"{% static 'monitoring/images/transformer-map.png' %}",scaledSize:new google.maps.Size(58,44),anchor:new google.maps.Point(29,22)}});
+        var stationInfo = new google.maps.InfoWindow({content:'<strong>'+station.name+'</strong><br>11 kV / 400 V transformer'});
+        stationMarker.addListener('click',function(){stationInfo.open(map,stationMarker);});
+        var bounds = new google.maps.LatLngBounds(); bounds.extend(center);
+        function splitRouteAtDistance(path, distanceKm, routeKm) {
+            var segmentLengths = [];
+            var totalMeters = 0;
+            for (var i = 1; i < path.length; i++) {
+                var lat1 = path[i - 1].lat * Math.PI / 180;
+                var lat2 = path[i].lat * Math.PI / 180;
+                var dLat = lat2 - lat1;
+                var dLng = (path[i].lng - path[i - 1].lng) * Math.PI / 180;
+                var a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+                var meters = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                segmentLengths.push(meters);
+                totalMeters += meters;
+            }
+            var routeFraction = routeKm > 0 ? Math.max(0, Math.min(distanceKm / routeKm, 1)) : 0;
+            var remainingMeters = routeFraction * totalMeters;
+            var upstream = [path[0]];
+            for (var j = 0; j < segmentLengths.length; j++) {
+                var segmentMeters = segmentLengths[j];
+                if (remainingMeters <= segmentMeters || j === segmentLengths.length - 1) {
+                    var t = segmentMeters ? Math.max(0, Math.min(remainingMeters / segmentMeters, 1)) : 0;
+                    var faultPoint = {
+                        lat: path[j].lat + (path[j + 1].lat - path[j].lat) * t,
+                        lng: path[j].lng + (path[j + 1].lng - path[j].lng) * t
+                    };
+                    upstream.push(faultPoint);
+                    return { upstream: upstream, downstream: [faultPoint].concat(path.slice(j + 1)), faultPoint: faultPoint };
+                }
+                upstream.push(path[j + 1]);
+                remainingMeters -= segmentMeters;
+            }
+            var endpoint = path[path.length - 1];
+            return { upstream: path, downstream: [endpoint], faultPoint: endpoint };
         }
+        feeders.forEach(function(feeder){
+            if(!feeder.path || feeder.path.length<2) return;
+            var path=feeder.path.map(function(p){return {lat:Number(p[0]),lng:Number(p[1])};});
+            path.forEach(function(point){bounds.extend(point);});
+            var activeSelection=!selected || selected===String(feeder.id);
+            function drawRouteSection(sectionPath, color, opacity) {
+                if (sectionPath.length < 2) return;
+                var line=new google.maps.Polyline({path:sectionPath,map:map,strokeColor:color,strokeOpacity:opacity,strokeWeight:activeSelection?5:3});
+                line.addListener('click',function(event){info.setPosition(event.latLng);info.open(map);selectFeeder(feeder.id);});
+            }
+            var activeFault=feeder.faults && feeder.faults.length ? feeder.faults[0] : null;
+            if (activeFault && Number.isFinite(Number(activeFault.distance_km))) {
+                var split=splitRouteAtDistance(path,Number(activeFault.distance_km),Number(feeder.length_km));
+                drawRouteSection(split.upstream,colors.fault,0.98);
+                drawRouteSection(split.downstream,feeder.isolation_confirmed?colors.offline:colors.warning,0.95);
+                var faultSvg='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17.5" fill="#e52f28" stroke="#fff" stroke-width="4"/><path d="M22 6 12 22h7l-2 12 11-18h-7l3-10z" fill="#fff"/></svg>';
+                var faultMarker=new google.maps.Marker({position:split.faultPoint,map:map,title:activeFault.label||'Fault location',icon:{url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(faultSvg),scaledSize:new google.maps.Size(36,36),anchor:new google.maps.Point(18,18)},zIndex:300});
+                faultMarker.addListener('click',function(){new google.maps.InfoWindow({content:'<strong>Active fault</strong><br>'+activeFault.label+'<br>Downstream isolation: '+(feeder.isolation_confirmed?'confirmed':'not confirmed')}).open({map:map,anchor:faultMarker});});
+            } else {
+                drawRouteSection(path,colors[feeder.status]||colors.unavailable,feeder.status==='ok'||feeder.status==='fault'?0.95:0.68);
+            }
+            var info=new google.maps.InfoWindow({content:'<strong>'+feeder.id+' · '+feeder.name+'</strong><br>'+feeder.distribution_voltage+' route from transformer<br>Span: '+feeder.length_km.toFixed(1)+' km<br>Status: '+feeder.status});
+            var endpointColor=activeFault?(feeder.isolation_confirmed?colors.offline:colors.warning):(colors[feeder.status]||colors.unavailable);
+            var end=new google.maps.Marker({position:path[path.length-1],map:map,title:feeder.endpoint_name+' · '+feeder.id,icon:{path:google.maps.SymbolPath.CIRCLE,scale:8,fillColor:endpointColor,fillOpacity:1,strokeColor:'#fff',strokeWeight:2}});
+            end.addListener('click',function(){info.open(map,end);selectFeeder(feeder.id);});
+        });
+        map.fitBounds(bounds,36);
     };
-
-    // Google Maps' callback param needs a plain global function name.
-    window.initFeederMap = function () { window.FaultWatch.initFeederMap(); };
+    function selectFeeder(id){var url=new URL(window.location.href);url.searchParams.set('feeder',id);window.location.href=url.toString();}
+    window.initFeederMap=function(){window.FaultWatch.initFeederMap();};
 </script>
-{% if GOOGLE_MAPS_API_KEY %}
-<script src="https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY }}&callback=initFeederMap&loading=async" async defer></script>
-{% endif %}
+{% if GOOGLE_MAPS_API_KEY %}<script src="https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY }}&callback=initFeederMap&loading=async" async defer></script>{% endif %}
 {% endblock %}
