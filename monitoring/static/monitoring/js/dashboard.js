@@ -236,16 +236,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const escapeHtml = (window.FaultWatch && window.FaultWatch.escapeHtml) || (v => String(v ?? ''));
 
-    let refreshInFlight = false;
-    function refresh() {
-        if (refreshInFlight || document.hidden) return;
-        refreshInFlight = true;
-        fetch(`${dashboardApi}?_=${Date.now()}`, { cache: 'no-store' })
-            .then(res => {
-                if (!res.ok) throw new Error(`Dashboard API returned ${res.status}`);
-                return res.json();
-            })
-            .then(data => {
+    async function refresh(cycle) {
+        try {
+            const data = await cycle.dashboard();
+            {
                 // Hero banner stats (Feeders / Devices / Active faults / Faults today).
                 document.querySelector('[data-kpi="active_feeders"]').textContent = data.active_feeders;
                 document.querySelector('[data-kpi="online_devices"]').textContent = data.online_devices;
@@ -357,17 +351,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 renderEvents(data.events);
-            })
-            .catch(err => console.error('Dashboard refresh failed', err))
-            .finally(() => {
-                refreshInFlight = false;
-            });
+            }
+        } catch (err) { console.error('Dashboard refresh failed', err); }
     }
-
-    const refreshIntervalMs = 5000;
-    refresh();
-    setInterval(refresh, refreshIntervalMs);
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refresh();
-    });
+    window.FaultWatch.registerRefresh(refresh);
 });

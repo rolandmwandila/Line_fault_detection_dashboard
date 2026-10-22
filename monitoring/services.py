@@ -5,11 +5,11 @@ consistent definition of operational metrics.
 """
 from datetime import timedelta
 
-from django.db.models import Avg, Count, Max, Q
+from django.db.models import Avg, Count, Max
 from django.db.models.functions import TruncHour
 from django.utils import timezone
 
-from .models import Device, SensorReading
+from .models import Device, FaultIncident, SensorReading
 
 
 def dashboard_summary():
@@ -47,11 +47,19 @@ def telemetry_series(hours=24, device_id=None):
         voltage_r=Avg('phase_r_voltage'), voltage_y=Avg('phase_y_voltage'), voltage_b=Avg('phase_b_voltage'),
         current_r=Avg('phase_r_current'), current_y=Avg('phase_y_current'), current_b=Avg('phase_b_current'),
         load=Avg('system_load'), power=Avg('active_power'), frequency=Avg('frequency'),
-        faults=Count('id', filter=Q(fault_status=True)),
     ).order_by('period')
+    fault_counts = FaultIncident.objects.filter(start_timestamp__gte=since)
+    if device_id:
+        fault_counts = fault_counts.filter(device_id=device_id)
+    fault_counts = {
+        row['period']: row['count']
+        for row in fault_counts.annotate(period=TruncHour('start_timestamp'))
+        .values('period').annotate(count=Count('id'))
+    }
     return [
         {
             'timestamp': item['period'].isoformat(),
+            'faults': fault_counts.get(item['period'], 0),
             **{key: round(value, 2) if value is not None else None for key, value in item.items() if key != 'period'},
         }
         for item in buckets

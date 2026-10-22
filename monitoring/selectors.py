@@ -11,7 +11,7 @@ from django.db.models.functions import TruncDay
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
-from .models import Device, Feeder, SensorReading
+from .models import Device, Feeder, FaultIncident, SensorReading
 
 # Frequency band used by the 12 VAC distribution network.
 FREQUENCY_NOMINAL_LOW = 49.5
@@ -129,9 +129,9 @@ def current_fault_readings():
 
 
 def fault_type_breakdown():
-    """Count persisted fault readings for the historical distribution chart."""
+    """Count fault incidents, never repeated telemetry samples."""
     breakdown = {'lg': 0, 'll': 0, 'lll': 0, 'lllg': 0}
-    for fault_type in SensorReading.objects.filter(fault_status=True).values_list('fault_type', flat=True):
+    for fault_type in FaultIncident.objects.values_list('fault_type', flat=True):
         normalized = (fault_type or '').strip().lower()
         if 'lllg' in normalized:
             breakdown['lllg'] += 1
@@ -153,8 +153,8 @@ def dashboard_summary():
     latest_reading = SensorReading.objects.select_related('device').order_by('-timestamp').first()
 
     active_fault_readings = current_fault_readings()
-    active_faults = len(active_fault_readings)
-    faults_today = SensorReading.objects.filter(timestamp__date=today, fault_status=True).count()
+    active_faults = FaultIncident.objects.filter(active=True).count()
+    faults_today = FaultIncident.objects.filter(start_timestamp__date=today).count()
 
     controller = Device.objects.filter(identifier='esp32-01', is_active=True).first()
     online_devices = int(bool(controller and controller.is_online))
@@ -165,7 +165,7 @@ def dashboard_summary():
     load_stats = window_qs.aggregate(avg_load=Avg('system_load'), peak_load=Max('system_load'))
     total_energy_kwh = window_qs.aggregate(total=Sum('energy_kwh'))['total'] or 0.0
 
-    recent_faults = SensorReading.objects.filter(fault_status=True).select_related('device')[:6]
+    recent_faults = FaultIncident.objects.select_related('device')[:6]
 
     # Mini trend series for sparkline cards: last 20 samples, oldest first.
     trend_qs = list(SensorReading.objects.order_by('-timestamp')[:20])
@@ -314,8 +314,8 @@ def historical_series(feeder_id=None, device_id=None, minutes=60, limit=200):
 # ---------------------------------------------------------------------------
 
 FAULT_SORT_FIELDS = {
-    'timestamp': 'timestamp',
-    '-timestamp': '-timestamp',
+    'timestamp': 'start_timestamp',
+    '-timestamp': '-start_timestamp',
     'severity': 'severity',
     '-severity': '-severity',
     'fault_type': 'fault_type',
@@ -333,19 +333,19 @@ def fault_queryset(params):
     reports — kept in one place instead of re-implementing the same
     filters three times with slightly different logic.
     """
-    qs = SensorReading.objects.select_related('device', 'device__feeder').order_by(DEFAULT_FAULT_SORT)
+    qs = FaultIncident.objects.select_related('device', 'device__feeder').order_by('-start_timestamp')
 
     start_date = params.get('start_date')
     if start_date:
         parsed = parse_date(start_date)
         if parsed:
-            qs = qs.filter(timestamp__date__gte=parsed)
+            qs = qs.filter(start_timestamp__date__gte=parsed)
 
     end_date = params.get('end_date')
     if end_date:
         parsed = parse_date(end_date)
         if parsed:
-            qs = qs.filter(timestamp__date__lte=parsed)
+            qs = qs.filter(start_timestamp__date__lte=parsed)
 
     fault_type = params.get('fault_type')
     if fault_type:
@@ -357,9 +357,9 @@ def fault_queryset(params):
 
     status = params.get('status')
     if status == 'active':
-        qs = qs.filter(pk__in=[reading.pk for reading in current_fault_readings()])
+        qs = qs.filter(active=True)
     elif status == 'normal':
-        qs = qs.exclude(pk__in=[reading.pk for reading in current_fault_readings()])
+        qs = qs.filter(active=False)
 
     severity = params.get('severity')
     if severity:
@@ -390,7 +390,7 @@ def fault_queryset(params):
             | Q(device__feeder__name__icontains=search)
         )
 
-    sort = FAULT_SORT_FIELDS.get(params.get('sort'), DEFAULT_FAULT_SORT)
+    sort = FAULT_SORT_FIELDS.get(params.get('sort'), '-start_timestamp')
     qs = qs.order_by(sort)
 
     return qs
@@ -398,8 +398,9 @@ def fault_queryset(params):
 
 def severity_breakdown(qs=None):
     """Count of fault rows per severity, for the severity distribution chart."""
-    base = qs if qs is not None else SensorReading.objects.all()
-    counts = base.filter(fault_status=True).values('severity').annotate(count=Count('id'))
+    base = qs if qs is not None else FaultIncident.objects.all()
+    counts = (base.values('severity').annotate(count=Count('id')) if qs is not None
+              else FaultIncident.objects.values('severity').annotate(count=Count('id')))
     by_severity = {row['severity'] or 'unclassified': row['count'] for row in counts}
     rows = [
         {'severity': label, 'count': by_severity.get(key, 0)}
@@ -412,7 +413,7 @@ def severity_breakdown(qs=None):
 
 def fault_detail_context(pk):
     """Everything the Fault Detail page needs for a single fault reading."""
-    fault = SensorReading.objects.select_related('device', 'device__feeder').get(pk=pk)
+    fault = FaultIncident.objects.select_related('device', 'device__feeder').get(pk=pk)
     device = fault.device
 
     window = timedelta(minutes=30)
@@ -431,13 +432,11 @@ def fault_detail_context(pk):
     )
     after = (
         SensorReading.objects.filter(device=device, timestamp__gt=fault.timestamp, fault_status=False)
-        .order_by('timestamp')
+        .order_by('start_timestamp')
         .first()
     )
 
     resolved_duration = fault.duration_seconds
-    if resolved_duration is None and after:
-        resolved_duration = (after.timestamp - fault.timestamp).total_seconds()
 
     return {
         'fault': fault,
@@ -490,7 +489,7 @@ def report_summary(start_dt, end_dt):
     qs = SensorReading.objects.filter(timestamp__gte=start_dt, timestamp__lte=end_dt).select_related(
         'device', 'device__feeder'
     )
-    fault_qs = qs.filter(fault_status=True)
+    fault_qs = FaultIncident.objects.filter(start_timestamp__gte=start_dt, start_timestamp__lte=end_dt).select_related('device', 'device__feeder')
 
     total_readings = qs.count()
     total_faults = fault_qs.count()
@@ -518,14 +517,14 @@ def report_summary(start_dt, end_dt):
         freq_max=Max('frequency'),
     )
 
-    trend_rows = fault_qs.annotate(day=TruncDay('timestamp')).values('day').annotate(count=Count('id')).order_by('day')
+    trend_rows = fault_qs.annotate(day=TruncDay('start_timestamp')).values('day').annotate(count=Count('id')).order_by('day')
     daily_trend = [{'period': row['day'].date().isoformat(), 'count': row['count']} for row in trend_rows]
 
     device_stats = []
     for device in Device.objects.select_related('feeder'):
         device_qs = qs.filter(device=device)
         reading_count = device_qs.count()
-        fault_count = device_qs.filter(fault_status=True).count()
+        fault_count = fault_qs.filter(device=device).count()
         energy = device_qs.aggregate(total=Sum('energy_kwh'))['total'] or 0.0
         # Approximate uptime as the share of readings in-range that weren't
         # flagged as a fault. A true uptime figure would need a continuous
@@ -596,9 +595,9 @@ def report_recommendations(summary):
 def fault_rows_for_period(start_dt, end_dt):
     """Fault reading rows for the report's fault-history CSV section."""
     return (
-        SensorReading.objects.filter(timestamp__gte=start_dt, timestamp__lte=end_dt, fault_status=True)
+        FaultIncident.objects.filter(start_timestamp__gte=start_dt, start_timestamp__lte=end_dt)
         .select_related('device', 'device__feeder')
-        .order_by('timestamp')
+        .order_by('start_timestamp')
     )
 
 

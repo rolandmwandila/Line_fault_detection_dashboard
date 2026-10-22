@@ -6,7 +6,7 @@ from rest_framework import generics, response, status
 from rest_framework.views import APIView
 
 from . import reports, selectors
-from .models import DEVICE_OFFLINE_THRESHOLD_SECONDS, Device, Feeder, RelayResetCommand, SensorReading
+from .models import DEVICE_OFFLINE_THRESHOLD_SECONDS, Device, Feeder, FaultIncident, RelayResetCommand, SensorReading
 from .mqtt import publish_reset_command
 from .serializers import SensorReadingSerializer
 from django.core.paginator import Paginator
@@ -54,7 +54,7 @@ class DashboardAPIView(APIView):
         latest = summary['latest_reading']
         active_fault_readings = selectors.current_fault_readings()
         severity_breakdown = {'critical': 0, 'major': 0, 'minor': 0}
-        for fault in active_fault_readings:
+        for fault in FaultIncident.objects.filter(active=True):
             key = fault.severity or 'minor'
             severity_breakdown[key] += 1
         fault_type_breakdown = selectors.fault_type_breakdown()
@@ -62,7 +62,7 @@ class DashboardAPIView(APIView):
             'system_health': summary['system_health'],
             'latest': SensorReadingSerializer(latest).data if latest else None,
             'active_fault_details': [SensorReadingSerializer(fault).data for fault in active_fault_readings],
-            'total_faults': SensorReading.objects.filter(fault_status=True).count(),
+            'total_faults': FaultIncident.objects.count(),
             'severity_breakdown': severity_breakdown,
             'fault_type_breakdown': fault_type_breakdown,
             'active_faults': summary['active_faults'],
@@ -209,7 +209,7 @@ def dashboard(request):
     summary = selectors.dashboard_summary()
     events = selectors.recent_events(limit=8)
     severity_breakdown = {'critical': 0, 'major': 0, 'minor': 0}
-    for fault in selectors.current_fault_readings():
+    for fault in FaultIncident.objects.filter(active=True):
         key = fault.severity or 'minor'
         severity_breakdown[key] += 1
     fault_type_breakdown = selectors.fault_type_breakdown()
@@ -732,28 +732,23 @@ def distribution_network(request):
     if selected_feeder is None:
         selected_feeder = feeders[0]
 
-    active_faults = selectors.current_fault_readings()
-    active_fault_ids = {reading.pk for reading in active_faults}
-    all_readings = list(SensorReading.objects.select_related('device', 'device__feeder').order_by('-timestamp')[:80])
     recent_faults = []
-    for reading in (row for row in all_readings if row.fault_status):
-        if reading.device.identifier == 'esp32-01':
+    for incident in FaultIncident.objects.select_related('device', 'device__feeder')[:8]:
+        if incident.device.identifier == 'esp32-01':
             distributor = 'F1'
-        elif reading.device.feeder_id:
-            distributor = reading.device.feeder.code
+        elif incident.device.feeder_id:
+            distributor = incident.device.feeder.code
         else:
-            distributor = reading.device.identifier
+            distributor = incident.device.identifier
         recent_faults.append({
-            'id': reading.pk,
-            'timestamp': reading.timestamp,
-            'device_name': reading.device.name or reading.device.identifier,
-            'device_identifier': reading.device.identifier,
+            'id': incident.pk,
+            'timestamp': incident.start_timestamp,
+            'device_name': incident.device.name or incident.device.identifier,
+            'device_identifier': incident.device.identifier,
             'distributor': distributor,
-            'fault_type': reading.fault_type or 'Fault',
-            'status': 'Active' if reading.pk in active_fault_ids else 'Cleared',
+            'fault_type': incident.fault_type or 'Fault',
+            'status': 'Active' if incident.active else 'Cleared',
         })
-        if len(recent_faults) == 8:
-            break
 
     active_distributors = sum(1 for feeder in feeders if feeder['status'] in ('ok', 'fault', 'warning'))
     esp32_devices = Device.objects.filter(identifier__icontains='esp32', is_active=True)
@@ -795,7 +790,7 @@ def distribution_network(request):
         'network_kpis': {
             'total_feeders': len(feeders), 'online_feeders': active_distributors,
             'total_length_km': total_route_length, 'sections_monitored': None,
-            'active_faults': len(active_faults), 'devices_online': online_devices,
+            'active_faults': FaultIncident.objects.filter(active=True).count(), 'devices_online': online_devices,
             'devices_total': esp32_devices.count(),
         },
         'industrial_sensor_online': selectors.device_inventory()['online'],
@@ -853,11 +848,11 @@ def fault_history(request):
 
     # Summary cards
     total_events = qs.count()
-    current_fault_ids = [reading.pk for reading in selectors.current_fault_readings()]
-    active_faults = qs.filter(pk__in=current_fault_ids).count()
+    current_fault_ids = list(qs.filter(active=True).values_list('pk', flat=True))
+    active_faults = qs.filter(active=True).count()
     cleared_faults = total_events - active_faults
 
-    chart_data_qs = qs.filter(fault_status=True).annotate(day=TruncDay('timestamp')).values('day').annotate(count=Count('id')).order_by('day')
+    chart_data_qs = qs.annotate(day=TruncDay('start_timestamp')).values('day').annotate(count=Count('id')).order_by('day')
     history_chart_data = [{'period': item['day'].date().isoformat(), 'count': item['count']} for item in chart_data_qs]
 
     # Pagination
@@ -882,7 +877,7 @@ def fault_history(request):
     page_params.pop('page', None)
     page_qs = page_params.urlencode()
     page_numbers = range(max(1, page_obj.number - 2), min(page_obj.paginator.num_pages, page_obj.number + 2) + 1)
-    fault_types = (SensorReading.objects.exclude(fault_type='').values_list('fault_type', flat=True).distinct().order_by('fault_type'))
+    fault_types = (FaultIncident.objects.exclude(fault_type='').values_list('fault_type', flat=True).distinct().order_by('fault_type'))
 
     return render(request, 'monitoring/fault_history.html', {
         'page_obj': page_obj,
@@ -912,7 +907,7 @@ def fault_detail(request, pk):
     from django.http import Http404
     try:
         context = selectors.fault_detail_context(pk)
-    except SensorReading.DoesNotExist:
+    except (SensorReading.DoesNotExist, FaultIncident.DoesNotExist):
         raise Http404('Fault not found')
 
     context['timeline_json'] = [
@@ -945,7 +940,7 @@ def export_faults_csv(request):
     if date_errors:
         return HttpResponseBadRequest(' '.join(date_errors))
     qs = selectors.fault_queryset(request.GET)
-    current_fault_ids = {reading.pk for reading in selectors.current_fault_readings()}
+    current_fault_ids = set(FaultIncident.objects.filter(active=True).values_list('pk', flat=True))
 
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="faults_export.csv"'

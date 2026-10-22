@@ -20,6 +20,5 @@ document.addEventListener('DOMContentLoaded', () => {
             render({ online: false, last_seen: null });
         }
     }
-    refresh();
-    setInterval(refresh, 5000);
+    window.FaultWatch.registerRefresh(refresh);
 });

@@ -286,11 +286,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // "Xs ago" style freshness indicator, independent of new data arriving.
-    setInterval(() => {
-        if (!lastUpdateAt) { setUnavailableState(); return; }
-        const seconds = Math.round((Date.now() - lastUpdateAt.getTime()) / 1000);
-        if (seconds > 120 || !bootstrap.deviceOnline) setUnavailableState();
-    }, 5000);
     renderTimeline();
     setDeviceState(bootstrap.deviceOnline);
     if (bootstrap.latestReading) updateLiveFields(bootstrap.latestReading);
@@ -324,8 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // FaultWatch now uses HTTP polling only. MQTT delivers ESP32 telemetry to
     // Django, and this page reads the latest value from the existing REST API.
-    pollLiveSnapshot();
-    setInterval(pollLiveSnapshot, 3000);
+    window.FaultWatch.registerRefresh(pollLiveSnapshot);
 
     if (bootstrap.latestReading?.timestamp) lastUpdateAt = new Date(bootstrap.latestReading.timestamp);
     if (!bootstrap.latestReading || !bootstrap.deviceOnline) setUnavailableState();

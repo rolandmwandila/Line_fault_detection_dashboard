@@ -33,6 +33,5 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    refresh();
-    setInterval(refresh, 5000);
+    window.FaultWatch.registerRefresh(refresh);
 });

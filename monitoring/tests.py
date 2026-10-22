@@ -5,7 +5,7 @@ from rest_framework.test import APITestCase
 from unittest.mock import patch
 import uuid
 
-from .models import Device, Feeder, RelayResetCommand, SensorReading
+from .models import Device, Feeder, FaultIncident, RelayResetCommand, SensorReading
 from . import selectors
 from .fault_diagnosis import diagnose_fault
 
@@ -15,6 +15,36 @@ class SensorReadingAPITest(APITestCase):
         return Device.objects.create(
             identifier='esp32-01', name='ESP32 Device', last_seen=timezone.now(), is_active=True
         )
+
+    def test_fault_incident_is_updated_cleared_and_reopened_once(self):
+        url = reverse('monitoring:api_readings')
+        base = {
+            'device_identifier': 'esp32-01', 'phase_r_voltage': 230, 'phase_y_voltage': 231,
+            'phase_b_voltage': 229, 'phase_r_current': 1, 'phase_y_current': 1,
+            'phase_b_current': 1, 'frequency': 50, 'power_factor': .9,
+            'active_power': 690, 'system_load': 20, 'fault_status': True,
+            'fault_type': 'Overcurrent', 'fault_location': 'Phase R',
+        }
+        first = self.client.post(url, base, format='json')
+        second = self.client.post(url, {**base, 'phase_r_current': 2}, format='json')
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        incident = FaultIncident.objects.get()
+        self.assertEqual(FaultIncident.objects.count(), 1)
+        self.assertEqual(incident.measurements['phase_r_current'], 2)
+        self.assertEqual(SensorReading.objects.count(), 2)
+
+        clear = self.client.post(url, {**base, 'fault_status': False, 'fault_type': '', 'fault_location': ''}, format='json')
+        self.assertEqual(clear.status_code, status.HTTP_201_CREATED)
+        incident.refresh_from_db()
+        self.assertFalse(incident.active)
+        self.assertIsNotNone(incident.end_timestamp)
+        self.assertIsNotNone(incident.duration_seconds)
+
+        self.client.post(url, base, format='json')
+        self.assertEqual(FaultIncident.objects.count(), 2)
+        self.assertNotEqual(FaultIncident.objects.order_by('start_timestamp').first().incident_id,
+                            FaultIncident.objects.order_by('-start_timestamp').first().incident_id)
 
     @patch('monitoring.views.publish_reset_command')
     def test_reset_command_is_idempotent_for_duplicate_command_id(self, publish):
@@ -148,8 +178,10 @@ class SensorReadingAPITest(APITestCase):
             'frequency': 50.0, 'system_load': 95.0,
         })
 
-        self.assertEqual(diagnosis['severity'], SensorReading.SEVERITY_MAJOR)
-        self.assertEqual(diagnosis['cause'], 'Sustained overload')
+        # Three elevated phase currents identify an LLL signature before the
+        # generic overload label, as documented by diagnose_fault().
+        self.assertEqual(diagnosis['severity'], SensorReading.SEVERITY_CRITICAL)
+        self.assertEqual(diagnosis['cause'], 'Three-phase short circuit')
 
     def test_diagnosis_marks_unspecified_small_anomaly_minor(self):
         diagnosis = diagnose_fault({
@@ -410,21 +442,25 @@ class SensorReadingAPITest(APITestCase):
             'phase_r_current': 1.0, 'phase_y_current': 1.1, 'phase_b_current': 1.2,
             'frequency': 50.0, 'power_factor': 0.9, 'active_power': 800.0, 'system_load': 20.0,
         }
-        SensorReading.objects.create(**common, fault_status=True, fault_type='Overcurrent', severity='critical', cause='Threshold exceeded', timestamp=timezone.now())
+        fault_reading = SensorReading.objects.create(**common, fault_status=True, fault_type='Overcurrent', severity='critical', cause='Threshold exceeded', timestamp=timezone.now())
         SensorReading.objects.create(**common, fault_status=False, fault_type='', timestamp=timezone.now() - timezone.timedelta(seconds=1))
+        FaultIncident.objects.create(device=device, fault_type='Overcurrent', start_timestamp=fault_reading.timestamp,
+            last_update_timestamp=fault_reading.timestamp, active=True, severity='critical', cause='Threshold exceeded',
+            measurements={'phase_r_voltage':230.0,'phase_y_voltage':231.0,'phase_b_voltage':232.0,
+                          'phase_r_current':1.0,'phase_y_current':1.1,'phase_b_current':1.2})
 
         query = f'?feeder={feeder.pk}'
         response = self.client.get(reverse('monitoring:fault_history') + query)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertContains(response, '<strong>2</strong>', html=True)
+        self.assertContains(response, '<strong>1</strong>', html=True)
         self.assertContains(response, 'Currently flagged latest readings in this result')
         self.assertEqual(response.context['active_faults'], 1)
-        self.assertEqual(response.context['cleared_faults'], 1)
+        self.assertEqual(response.context['cleared_faults'], 0)
         self.assertEqual(response.context['severity_breakdown'][0]['percent'], 100)
 
         export = self.client.get(reverse('monitoring:export_faults_csv') + query)
         self.assertEqual(export.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(export.content.decode().splitlines()), 3)
+        self.assertEqual(len(export.content.decode().splitlines()), 2)
 
         active_response = self.client.get(reverse('monitoring:fault_history') + query + '&status=active&fault_type=Overcurrent')
         self.assertEqual(active_response.context['total_events'], 1)
@@ -448,10 +484,11 @@ class SensorReadingAPITest(APITestCase):
             'phase_r_voltage': 230.0, 'phase_y_voltage': 231.0, 'phase_b_voltage': 232.0,
             'phase_r_current': 1.0, 'phase_y_current': 1.1, 'phase_b_current': 1.2,
             'frequency': 50.0, 'power_factor': 0.9, 'active_power': 800.0, 'system_load': 20.0,
-            'fault_status': False,
         }
         for offset in range(9):
-            SensorReading.objects.create(**common, timestamp=timezone.now() - timezone.timedelta(seconds=offset))
+            started = timezone.now() - timezone.timedelta(seconds=offset)
+            FaultIncident.objects.create(device=device, fault_type=f'Fault {offset}', start_timestamp=started,
+                last_update_timestamp=started, measurements={})
 
         url = reverse('monitoring:fault_history')
         first_page = self.client.get(url)

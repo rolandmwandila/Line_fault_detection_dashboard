@@ -1,8 +1,9 @@
 from django.utils import timezone
 
 from rest_framework import serializers
+from django.db import transaction
 
-from .models import Device, SensorReading
+from .models import Device, FaultIncident, SensorReading
 from .fault_diagnosis import diagnose_fault
 
 
@@ -82,4 +83,39 @@ class SensorReadingSerializer(serializers.ModelSerializer):
         device.last_seen = timestamp
         device.save(update_fields=['last_seen'])
 
-        return SensorReading.objects.create(device=device, energy_kwh=energy_kwh, **validated_data)
+        with transaction.atomic():
+            device = Device.objects.select_for_update().get(pk=device.pk)
+            reading = SensorReading.objects.create(device=device, energy_kwh=energy_kwh, **validated_data)
+            identity = {
+                'device': device,
+                'fault_type': reading.fault_type or '',
+                'fault_location': reading.fault_location or '',
+            }
+            if reading.fault_status:
+                incident = FaultIncident.objects.select_for_update().filter(**identity, active=True).first()
+                measurements = {key: getattr(reading, key) for key in (
+                    'phase_r_voltage','phase_y_voltage','phase_b_voltage','phase_r_current',
+                    'phase_y_current','phase_b_current','fault_distance')}
+                if incident:
+                    incident.last_update_timestamp = max(incident.last_update_timestamp, timestamp)
+                    incident.measurements = measurements
+                    incident.severity = reading.severity
+                    incident.cause = reading.cause
+                    incident.root_cause = reading.root_cause
+                    incident.corrective_action = reading.corrective_action
+                    incident.save()
+                else:
+                    FaultIncident.objects.create(**identity, start_timestamp=timestamp,
+                        last_update_timestamp=timestamp, measurements=measurements,
+                        severity=reading.severity, cause=reading.cause,
+                        root_cause=reading.root_cause, corrective_action=reading.corrective_action)
+            else:
+                # A valid healthy telemetry sample is the existing clearance signal.
+                # Missing/invalid submissions never reach serializer.create().
+                for incident in FaultIncident.objects.select_for_update().filter(device=device, active=True):
+                    incident.active = False
+                    incident.end_timestamp = timestamp
+                    incident.last_update_timestamp = max(incident.last_update_timestamp, timestamp)
+                    incident.duration_seconds = max(0, (timestamp - incident.start_timestamp).total_seconds())
+                    incident.save(update_fields=['active','end_timestamp','last_update_timestamp','duration_seconds'])
+            return reading

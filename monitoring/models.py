@@ -114,6 +114,52 @@ class SensorReading(models.Model):
         return f'FLT-{self.id:05d}'
 
 
+class FaultIncident(models.Model):
+    """One lifecycle record per continuous fault on a device/location/type."""
+    incident_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='fault_incidents')
+    fault_type = models.CharField(max_length=120, blank=True)
+    fault_location = models.CharField(max_length=120, blank=True)
+    start_timestamp = models.DateTimeField()
+    last_update_timestamp = models.DateTimeField()
+    end_timestamp = models.DateTimeField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    measurements = models.JSONField(default=dict)
+    severity = models.CharField(max_length=20, blank=True)
+    cause = models.CharField(max_length=200, blank=True)
+    root_cause = models.TextField(blank=True)
+    corrective_action = models.TextField(blank=True)
+    duration_seconds = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-start_timestamp']
+        constraints = [models.UniqueConstraint(fields=['device', 'fault_type', 'fault_location'], condition=models.Q(active=True), name='one_active_fault_per_device_type_location')]
+
+    @property
+    def pk(self):
+        return self.id
+
+    @property
+    def timestamp(self):
+        return self.start_timestamp
+
+    @property
+    def fault_status(self):
+        return self.active
+
+    @property
+    def fault_id(self):
+        return f'FLT-{str(self.incident_id)[:8].upper()}'
+
+    def __getattr__(self, name):
+        if name in {'phase_r_voltage','phase_y_voltage','phase_b_voltage','phase_r_current','phase_y_current','phase_b_current','fault_distance'}:
+            return self.measurements.get(name)
+        raise AttributeError(name)
+
+    def get_severity_display(self):
+        return dict(SensorReading.SEVERITY_CHOICES).get(self.severity, self.severity)
+
+
 class RelayResetCommand(models.Model):
     """An auditable dashboard request and the ESP32 acknowledgement for it."""
 

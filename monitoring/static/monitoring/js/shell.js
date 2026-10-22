@@ -18,6 +18,24 @@
 
     window.FaultWatch = window.FaultWatch || {};
     window.FaultWatch.config = readConfig();
+    const refreshers = new Set();
+    let refreshBusy = false;
+    window.FaultWatch.registerRefresh = function (callback) {
+        refreshers.add(callback);
+        return () => refreshers.delete(callback);
+    };
+    async function globalRefresh() {
+        if (refreshBusy || document.hidden) return;
+        refreshBusy = true;
+        const cycle = {};
+        cycle.dashboard = () => cycle.dashboardPromise ||= fetch(`${window.FaultWatch.config.urls.dashboardApi}?_=${Date.now()}`, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('Dashboard unavailable'); return r.json(); });
+        cycle.devices = () => cycle.devicesPromise ||= fetch(window.FaultWatch.config.urls.devicesApi, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('Device status unavailable'); return r.json(); });
+        try { await Promise.allSettled([...refreshers].map(fn => fn(cycle))); }
+        finally { refreshBusy = false; }
+    }
+    const refreshTimer = setInterval(globalRefresh, 1000);
+    document.addEventListener('visibilitychange', globalRefresh);
+    window.addEventListener('pagehide', () => { clearInterval(refreshTimer); refreshers.clear(); }, {once:true});
 
     document.addEventListener('DOMContentLoaded', () => {
         const pageLabels = {
@@ -95,17 +113,13 @@
                 dot.classList.toggle('status-offline', !online);
             }
         }
-        async function refreshEsp32Status() {
+        async function refreshEsp32Status(cycle) {
             try {
-                const response = await fetch(devicesApi, { cache: 'no-store' });
-                if (!response.ok) throw new Error('status unavailable');
-                renderEsp32Status((await response.json()).online);
-            } catch (_) {
-                renderEsp32Status(false);
+                renderEsp32Status((await cycle.devices()).online);
+            } catch (_) { /* Keep the last good state; the next shared cycle retries. */
             }
         }
-        refreshEsp32Status();
-        setInterval(refreshEsp32Status, 5000);
+        window.FaultWatch.registerRefresh(refreshEsp32Status);
 
         const dashboardApi = window.FaultWatch.config.urls.dashboardApi || '/api/dashboard/';
         const setStatus = (selector, value, healthy) => {
@@ -115,12 +129,10 @@
             element.classList.toggle('healthy', healthy);
             element.classList.toggle('unhealthy', !healthy);
         };
-        async function refreshOperationalStatus() {
+        async function refreshOperationalStatus(cycle) {
             const started = performance.now();
             try {
-                const response = await fetch(`${dashboardApi}?_=${Date.now()}`, { cache: 'no-store' });
-                if (!response.ok) throw new Error(`status ${response.status}`);
-                const data = await response.json();
+                const data = await cycle.dashboard();
                 const latency = Math.round(performance.now() - started);
                 setStatus('[data-api-latency]', `${latency} ms`, true);
                 setStatus('[data-database-status]', 'Connected', true);
@@ -134,8 +146,7 @@
                 setStatus('[data-network-status]', 'Unavailable', false);
             }
         }
-        refreshOperationalStatus();
-        setInterval(refreshOperationalStatus, 5000);
+        window.FaultWatch.registerRefresh(refreshOperationalStatus);
 
     });
 
