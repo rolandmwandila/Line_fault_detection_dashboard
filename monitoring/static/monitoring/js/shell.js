@@ -48,10 +48,8 @@
         const pageLabels = {
             dashboard: 'Dashboard',
             live_monitoring: 'Live Monitoring',
-            distribution_network: 'Distribution Network',
             devices: 'Devices',
             fault_history: 'Fault History',
-            fault_detail: 'Fault Detail',
             reports: 'Reports',
         };
         const pageName = document.body.dataset.page;

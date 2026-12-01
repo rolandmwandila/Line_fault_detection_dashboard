@@ -464,44 +464,6 @@ def severity_breakdown(qs=None):
         rows.append({'severity': 'unclassified', 'count': by_severity['unclassified']})
     return rows
 
-
-def fault_detail_context(pk):
-    """Everything the Fault Detail page needs for a single fault reading."""
-    fault = FaultIncident.objects.select_related('device', 'device__feeder').get(pk=pk)
-    device = fault.device
-
-    window = timedelta(minutes=30)
-    timeline = list(
-        SensorReading.objects.filter(
-            device=device,
-            timestamp__gte=fault.timestamp - window,
-            timestamp__lte=fault.timestamp + window,
-        ).order_by('timestamp')
-    )
-
-    before = (
-        SensorReading.objects.filter(device=device, timestamp__lt=fault.timestamp, fault_status=False)
-        .order_by('-timestamp')
-        .first()
-    )
-    after = (
-        SensorReading.objects.filter(device=device, timestamp__gt=fault.timestamp, fault_status=False)
-        .order_by('timestamp')
-        .first()
-    )
-
-    resolved_duration = fault.duration_seconds
-
-    return {
-        'fault': fault,
-        'device': device,
-        'timeline': timeline,
-        'before': before,
-        'after': after,
-        'resolved_duration_seconds': resolved_duration,
-    }
-
-
 # ---------------------------------------------------------------------------
 # Reports (Phase 4)
 # ---------------------------------------------------------------------------
@@ -674,5 +636,5 @@ def recent_fault_events(limit=3):
         'distributor': incident.device.feeder.name if incident.device.feeder else (incident.device.location or incident.device.name),
         'timestamp': incident.start_timestamp,
         'active': incident.active,
-        'detail_url': reverse('monitoring:fault_detail', args=[incident.pk]),
+        'detail_url': reverse('monitoring:fault_history'),
     } for incident in incidents]
