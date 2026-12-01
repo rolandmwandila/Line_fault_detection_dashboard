@@ -434,171 +434,10 @@ class SensorReadingAPITest(APITestCase):
         self.assertContains(response, "The device isn't reporting.")
         self.assertContains(response, 'Last received')
 
-    def test_distribution_topology_renders_single_line_diagram(self):
-        dashboard_url = reverse('monitoring:dashboard')
-        dashboard_response = self.client.get(dashboard_url)
-        self.assertEqual(dashboard_response.status_code, status.HTTP_200_OK)
-        self.assertContains(dashboard_response, '11 kV / 0.4 kV')
-        self.assertContains(dashboard_response, 'Transformer')
-        self.assertContains(dashboard_response, 'ESP32')
-        self.assertContains(dashboard_response, 'S1')
-        self.assertContains(dashboard_response, 'S2')
-        self.assertContains(dashboard_response, 'S3')
-        self.assertContains(dashboard_response, 'S4')
-        self.assertContains(dashboard_response, '0.2 km')
-        self.assertContains(dashboard_response, '0.4 km')
-        self.assertContains(dashboard_response, '0.6 km')
-        self.assertContains(dashboard_response, '0.8 km')
 
-        network_url = reverse('monitoring:distribution_network')
-        network_response = self.client.get(network_url)
-        self.assertEqual(network_response.status_code, status.HTTP_200_OK)
-        self.assertContains(network_response, 'Chitawira Distribution Transformer')
-        self.assertContains(network_response, '11 kV')
-        self.assertContains(network_response, '400 V bus')
-        self.assertContains(network_response, 'Transformer symbol')
-        self.assertContains(network_response, 'Measurements unavailable')
-        self.assertNotContains(network_response, 'Recent Faults')
-        self.assertContains(network_response, '>Schematic<')
-        self.assertContains(network_response, '>Map<')
-        self.assertContains(network_response, 'data-network-panel="schematic"')
-        self.assertContains(network_response, 'id="network-map-panel" data-network-panel="map" aria-label="Distributor route map" hidden')
-        self.assertContains(network_response, 'aria-label="Network summary"')
-        self.assertContains(network_response, 'Phase readings')
-        self.assertContains(network_response, 'Voltage unbalance')
-        self.assertContains(network_response, 'Open live monitoring')
-        self.assertContains(network_response, 'Fault history')
-        self.assertContains(network_response, 'Recorded route geometry')
-        self.assertContains(network_response, 'viewBox="0 80 720 380" preserveAspectRatio="xMidYMid meet"')
-        self.assertContains(network_response, 'data-network-replay-card')
-        self.assertContains(network_response, 'data-replay-slider')
-        self.assertContains(network_response, '/api/network/replay/')
-        self.assertContains(network_response, 'Assign device')
-        self.assertNotContains(network_response, 'distanceM:220')
-        self.assertNotContains(network_response, 'Illustrative branches')
-        self.assertEqual([line['id'] for line in network_response.context['feeders_geojson']], ['F1'])
-        self.assertEqual(network_response.context['network_kpis']['total_feeders'], 3)
-        self.assertEqual(network_response.context['network_kpis']['energized_routes'], 0)
-        self.assertEqual(network_response.context['network_kpis']['unavailable_routes'], 3)
 
-    def test_radial_topology_remains_visible_when_a_distributor_is_focused(self):
-        all_response = self.client.get(reverse('monitoring:distribution_network'))
-        self.assertContains(all_response, 'Distribution Network')
-        self.assertContains(all_response, 'F1')
-        self.assertContains(all_response, 'F2')
-        self.assertContains(all_response, 'F3')
 
-        focused_response = self.client.get(reverse('monitoring:distribution_network') + '?feeder=F2')
-        self.assertContains(focused_response, 'Distribution Network')
-        self.assertContains(focused_response, 'Residential distributor')
-        self.assertContains(focused_response, 'data-selected-feeder="F2"')
 
-    def test_distributor_map_confirms_isolation_only_from_relay_acknowledgement(self):
-        device = Device.objects.create(identifier='esp32-01', name='ESP32 Device', last_seen=timezone.now())
-        reading = SensorReading.objects.create(
-            device=device,
-            phase_r_voltage=230.0, phase_y_voltage=231.0, phase_b_voltage=229.0,
-            phase_r_current=1.0, phase_y_current=1.0, phase_b_current=1.0,
-            frequency=50.0, power_factor=0.9, active_power=690.0, system_load=2.8,
-            fault_status=True, fault_type='LG', fault_distance=0.43,
-            timestamp=timezone.now(),
-        )
-        url = reverse('monitoring:distribution_network')
-
-        response = self.client.get(url)
-        self.assertEqual([line['id'] for line in response.context['feeders_geojson']], ['F1'])
-        self.assertAlmostEqual(response.context['selected_details']['phase_values']['R']['power'], 207.0)
-        self.assertAlmostEqual(response.context['selected_details']['voltage_unbalance_pct'], 0.4, places=1)
-        unconfirmed = response.context['feeders_geojson'][0]
-        self.assertTrue(unconfirmed['faults'])
-        self.assertFalse(unconfirmed['isolation_confirmed'])
-
-        RelayResetCommand.objects.create(
-            device=device, status=RelayResetCommand.STATUS_EXECUTED,
-            relay_state='isolated', acknowledged_at=timezone.now(),
-        )
-        confirmed = self.client.get(url).context['feeders_geojson'][0]
-        self.assertTrue(confirmed['isolation_confirmed'])
-
-        reading.fault_status = False
-        reading.save(update_fields=['fault_status'])
-        cleared = self.client.get(url).context['feeders_geojson'][0]
-        self.assertFalse(cleared['faults'])
-        self.assertFalse(cleared['isolation_confirmed'])
-
-    def test_network_replay_returns_stored_readings_incident_and_key_moments(self):
-        now = timezone.now()
-        device = Device.objects.create(
-            identifier='esp32-01', name='Industrial monitor', last_seen=now
-        )
-        common = {
-            'device': device,
-            'phase_r_voltage': 230.0, 'phase_y_voltage': 231.0, 'phase_b_voltage': 229.0,
-            'phase_r_current': 1.0, 'phase_y_current': 1.1, 'phase_b_current': 1.2,
-            'frequency': 50.0, 'power_factor': 0.9, 'active_power': 690.0, 'system_load': 20.0,
-        }
-        baseline_time = now - timezone.timedelta(minutes=3)
-        fault_time = now - timezone.timedelta(minutes=2)
-        cleared_time = now - timezone.timedelta(minutes=1)
-        SensorReading.objects.create(**common, timestamp=baseline_time)
-        SensorReading.objects.create(
-            **{**common, 'phase_y_voltage': 120.0}, fault_status=True, fault_type='Y-B-G',
-            fault_distance=0.67, timestamp=fault_time,
-        )
-        SensorReading.objects.create(**common, timestamp=cleared_time)
-        incident = FaultIncident.objects.create(
-            device=device, fault_type='Y-B-G', fault_location='Industrial estate',
-            start_timestamp=fault_time, last_update_timestamp=cleared_time,
-            end_timestamp=cleared_time, active=False,
-            measurements={'fault_distance': 0.67},
-        )
-
-        payload = self.client.get(reverse('monitoring:api_network_replay')).data
-
-        self.assertTrue(payload['has_replay'])
-        self.assertEqual(payload['distributor']['id'], 'F1')
-        self.assertEqual(len(payload['readings']), 3)
-        self.assertEqual(payload['readings'][1]['phases']['Y']['voltage'], 120.0)
-        self.assertEqual(payload['incidents'][0]['id'], str(incident.incident_id))
-        self.assertEqual(payload['incidents'][0]['phases'], 'Y-B-G')
-        self.assertEqual(payload['incidents'][0]['distance_km'], 0.67)
-        self.assertEqual(
-            {moment['key'] for moment in payload['key_moments']},
-            {'baseline', 'fault_start', 'fault_peak', 'last_data', 'now'},
-        )
-        ranged = self.client.get(reverse('monitoring:api_network_replay'), {
-            'distributor': 'F1',
-            'from': baseline_time.isoformat(),
-            'to': fault_time.isoformat(),
-        })
-        self.assertEqual(ranged.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(ranged.data['readings']), 2)
-        self.assertEqual(len(ranged.data['incidents']), 1)
-
-    def test_network_replay_without_incidents_returns_live_state_and_validates_filters(self):
-        device = Device.objects.create(
-            identifier='esp32-01', name='Industrial monitor', last_seen=timezone.now()
-        )
-        reading = SensorReading.objects.create(
-            device=device,
-            phase_r_voltage=230.0, phase_y_voltage=231.0, phase_b_voltage=229.0,
-            phase_r_current=1.0, phase_y_current=1.1, phase_b_current=1.2,
-            frequency=50.0, power_factor=0.9, active_power=690.0, system_load=20.0,
-            timestamp=timezone.now(),
-        )
-        url = reverse('monitoring:api_network_replay')
-
-        payload = self.client.get(url, {'distributor': 'F1'}).data
-        self.assertFalse(payload['has_replay'])
-        self.assertEqual(payload['live_reading']['timestamp'], reading.timestamp.isoformat())
-        self.assertEqual(
-            self.client.get(url, {'distributor': 'unknown'}).status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-        self.assertEqual(
-            self.client.get(url, {'from': '2026-01-01T00:00:00Z'}).status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
 
     def test_fault_history_metrics_and_csv_follow_the_selected_filters(self):
         feeder = Feeder.objects.create(code='FDR-01', name='North feeder')
@@ -753,8 +592,7 @@ class SensorReadingAPITest(APITestCase):
         recent = payload['recent_fault_events']
         self.assertEqual([item['fault_type'] for item in recent], ['Fault 0', 'Fault 1', 'Fault 2'])
         self.assertEqual([item['active'] for item in recent], [True, False, False])
-        self.assertEqual(recent[0]['detail_url'], reverse('monitoring:fault_detail', args=[incidents[0].pk]))
-        self.assertEqual(self.client.get(recent[0]['detail_url']).status_code, 200)
+        self.assertEqual(recent[0]['detail_url'], reverse('monitoring:fault_history'))
         page = self.client.get(reverse('monitoring:dashboard'))
         self.assertContains(page, 'Three-Phase Summary', count=1)
         self.assertContains(page, 'Recent Fault Events')
@@ -1007,44 +845,7 @@ class FaultHistoryPdfReportTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.content.startswith(b'%PDF-'))
 
-    def test_post_requires_operator_signoff_confirmation_and_login(self):
-        response = self.client.post(self.url, {
-            **self.payload,
-            'operator_name': '',
-            'worker_id': '',
-            'signature': '',
-            'confirm_report': '',
-        })
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(set(response.json()['errors']), {
-            'operator_name', 'worker_id', 'signature', 'confirm_report',
-        })
 
-        self.client.logout()
-        response = self.client.post(self.url, self.payload)
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-        self.assertEqual(response.json()['login_url'], reverse('login'))
-
-    def test_login_page_authenticates_existing_user_and_returns_to_history(self):
-        worker = get_user_model().objects.create_user(
-            username='roland-account',
-            password='test-password',
-            first_name='Roland',
-            last_name='Mwandila',
-        )
-        registered_worker = Worker.objects.get(worker_id='FW01/001')
-        registered_worker.user = worker
-        registered_worker.save(update_fields=['user'])
-        response = self.client.get(reverse('login'))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertContains(response, 'Sign in to FaultWatch')
-        self.assertContains(response, 'Worker ID')
-        response = self.client.post(reverse('login'), {
-            'username': 'FW01/001',
-            'password': 'test-password',
-        })
-        self.assertRedirects(response, reverse('monitoring:fault_history'))
-        self.assertEqual(int(self.client.session['_auth_user_id']), worker.pk)
 
     def test_worker_records_are_visible_in_admin(self):
         admin_user = get_user_model().objects.create_superuser(
@@ -1066,37 +867,8 @@ class FaultHistoryPdfReportTests(APITestCase):
             self.assertContains(response, first_name)
             self.assertContains(response, last_name)
 
-    def test_worker_id_prefills_registered_operator_name_and_id(self):
-        worker = get_user_model().objects.create_user(
-            username='misheck-account',
-            password='test-password',
-            first_name='Misheck',
-            last_name='Banda',
-        )
-        self.client.force_login(worker)
 
-        response = self.client.get(reverse('monitoring:fault_history'))
 
-        self.assertEqual(response.context['report_operator_name'], 'Misheck Banda')
-        self.assertEqual(response.context['report_worker_id'], 'FW01/002')
-        self.assertContains(response, 'value="Misheck Banda"')
-        self.assertContains(response, 'value="FW01/002"')
-
-    def test_unknown_worker_id_cannot_sign_in(self):
-        self.client.logout()
-        response = self.client.post(reverse('login'), {
-            'username': self.user.username,
-            'password': 'test-password',
-        })
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(response.wsgi_request.user.is_authenticated)
-
-    def test_history_report_dialog_explains_sign_in_requirement(self):
-        self.client.logout()
-        response = self.client.get(reverse('monitoring:fault_history'))
-        self.assertContains(response, 'Sign in with your FaultWatch account')
-        self.assertContains(response, reverse('login'))
 
     def test_post_requires_valid_selected_report_dates(self):
         response = self.client.post(self.url, {

@@ -53,7 +53,7 @@
             <th><a class="sortable-th{% if 'severity' in current_sort %} is-active{% endif %}" href="?{{ base_qs }}{% if base_qs %}&amp;{% endif %}sort={% if current_sort == 'severity' %}-severity{% else %}severity{% endif %}">Severity{% if current_sort == 'severity' %} ▲{% elif current_sort == '-severity' %} ▼{% endif %}</a></th><th>Status</th><th>Cause</th>
         </tr></thead>
         <tbody>{% for r in page_obj.object_list %}<tr>
-            <td><a class="fault-id-link" href="{% url 'monitoring:fault_detail' r.pk %}">{{ r.fault_id }}</a></td><td>{{ r.timestamp|date:'d M Y H:i:s' }}</td><td>{{ r.fault_type|default:'—' }}</td>
+            <td>{{ r.fault_id }}</td><td>{{ r.timestamp|date:'d M Y H:i:s' }}</td><td>{{ r.fault_type|default:'—' }}</td>
             <td>{{ r.phase_r_voltage|floatformat:1 }}/{{ r.phase_y_voltage|floatformat:1 }}/{{ r.phase_b_voltage|floatformat:1 }} V</td><td>{{ r.phase_r_current|floatformat:1 }}/{{ r.phase_y_current|floatformat:1 }}/{{ r.phase_b_current|floatformat:1 }} A</td>
             <td>{{ r.device.feeder.code|default:'—' }}</td><td>{{ r.fault_location|default:'—' }}</td><td>{% if r.duration_seconds != None %}{{ r.duration_seconds|floatformat:0 }} s{% else %}—{% endif %}</td>
             <td>{% if r.severity %}<span class="severity-badge severity-{{ r.severity }}">{{ r.get_severity_display }}</span>{% else %}<span class="history-muted">Unclassified</span>{% endif %}</td><td>{% if r.pk in current_fault_ids %}<span class="history-status is-active">Active</span>{% elif r.fault_status %}<span class="history-status is-cleared">Cleared</span>{% else %}<span class="history-status is-normal">No fault</span>{% endif %}</td><td>{{ r.cause|default:'—' }}</td>
@@ -151,8 +151,6 @@
         .history-dashboard-grid .history-search-wrap input { flex-basis: calc(100% - 180px); }
     }
     .report-dialog .report-scope { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); font-size: 12px; }
-    .report-dialog .report-auth-notice { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 12px; }
-    .report-dialog .report-auth-notice a { color: var(--green-800); font-weight: 700; }
     .report-dialog .report-dialog-error { min-height: 1.2em; color: #b42318; font-size: 11px; font-weight: 600; }
     .report-dialog .report-field-error { min-height: 1em; color: #b42318; font-size: 10px; font-weight: 600; }
     .report-dialog .report-signature-preview { min-height: 26px; padding: 4px 2px; color: var(--ink); font: italic 18px Georgia, serif; }
@@ -172,10 +170,6 @@
             Report period: <strong data-report-period>{{ report_start_date }} to {{ report_end_date }}</strong>.
             Other history filters are applied to this date range. Current history results: {{ total_events }} record(s).
         </p>
-        <p class="report-auth-notice" data-report-auth-notice {% if request.user.is_authenticated %}hidden{% endif %}>
-            Sign in with your FaultWatch account in another tab, then return here and retry the download.
-            <a href="{% url 'login' %}?next={% url 'monitoring:fault_history' %}" target="_blank" rel="noopener">Sign in</a>
-        </p>
         <div class="report-dialog-fields">
             <label class="report-dialog-field"><span>Start date</span><input type="date" name="date_from" value="{{ report_start_date }}" required aria-describedby="error-date_from"><span class="report-field-error" id="error-date_from" data-error-for="date_from"></span></label>
             <label class="report-dialog-field"><span>End date</span><input type="date" name="date_to" value="{{ report_end_date }}" required aria-describedby="error-date_to"><span class="report-field-error" id="error-date_to" data-error-for="date_to"></span></label>
@@ -183,8 +177,8 @@
             <label class="report-dialog-field"><span>Corrections made</span><textarea name="corrections_made" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
             <label class="report-dialog-field"><span>Limitations</span><textarea name="limitations" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
             <label class="report-dialog-field"><span>Recommendations</span><textarea name="operator_recommendations" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
-            <label class="report-dialog-field"><span>Operator name</span><input type="text" name="operator_name" maxlength="120" autocomplete="name" value="{{ report_operator_name }}" required aria-describedby="error-operator_name"><span class="report-field-error" id="error-operator_name" data-error-for="operator_name"></span></label>
-            <label class="report-dialog-field"><span>Worker ID</span><input type="text" name="worker_id" maxlength="80" value="{{ report_worker_id }}" required aria-describedby="error-worker_id"><span class="report-field-error" id="error-worker_id" data-error-for="worker_id"></span></label>
+            <label class="report-dialog-field"><span>Operator name</span><input type="text" name="operator_name" maxlength="120" autocomplete="name" required aria-describedby="error-operator_name"><span class="report-field-error" id="error-operator_name" data-error-for="operator_name"></span></label>
+            <label class="report-dialog-field"><span>Worker ID</span><input type="text" name="worker_id" maxlength="80" required aria-describedby="error-worker_id"><span class="report-field-error" id="error-worker_id" data-error-for="worker_id"></span></label>
             <label class="report-dialog-field report-signature-field"><span>Typed signature</span><input type="text" name="signature" maxlength="120" autocomplete="off" required aria-describedby="error-signature" data-signature-input><span class="report-signature-preview" data-signature-preview aria-live="polite">Your signature will appear here</span><span class="report-field-error" id="error-signature" data-error-for="signature"></span></label>
         </div>
         <label class="report-confirmation"><input type="checkbox" name="confirm_report" required aria-describedby="error-confirm_report"><span>I confirm that the information entered is accurate and suitable for this report.</span></label>
@@ -306,20 +300,12 @@ document.addEventListener('DOMContentLoaded', function(){
                     body:formData,
                     credentials:'same-origin'
                 });
-                if(response.redirected){
-                    reportForm.querySelector('[data-report-auth-notice]').hidden=false;
-                    reportError.textContent='Sign-in is required to download this report.';
-                    return;
-                }
                 if(!response.ok){
                     var body=await response.text();
                     var message=body;
                     try{
                         var payload=JSON.parse(body);
                         message=payload.error||payload.detail||body;
-                        if(response.status===401){
-                            reportForm.querySelector('[data-report-auth-notice]').hidden=false;
-                        }
                         Object.keys(payload.errors||{}).forEach(function(name){
                             setReportFieldError(name,payload.errors[name]);
                         });

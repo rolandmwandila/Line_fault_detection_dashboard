@@ -76,9 +76,6 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'faultwatch.urls'
-LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = 'monitoring:fault_history'
-
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
