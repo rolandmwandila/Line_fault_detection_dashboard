@@ -2,47 +2,42 @@
 {% load static %}
 
 {% block content %}
-<section class="devices-page" data-devices-page>
-    <div class="devices-heading">
-        <div>
-            <h1>Monitoring Devices</h1>
-            <p>The ESP32 installed where the radial distributor taps from the source feeder.</p>
-        </div>
-        <div class="device-connection" data-device-connection data-online="{{ online|yesno:'true,false' }}">
-            <span class="status-dot"></span>
-            <strong data-connection-label>{% if online %}ESP32-S3 online{% else %}ESP32-S3 offline{% endif %}</strong>
-            <small data-last-seen>{% if last_seen %}Last seen {{ last_seen|date:'H:i:s' }}{% else %}No heartbeat received{% endif %}</small>
-        </div>
-    </div>
+<section class="devices-page devices-redesign" data-devices-page>
+    <!-- <div class="devices-heading"><div><h1>Devices</h1><p>Monitor deployed hardware, connection status and sensor configuration.</p></div></div> -->
 
-    <article class="controller-card" data-controller-card data-online="{{ online|yesno:'true,false' }}">
-        <div class="controller-icon"><i class="bi bi-cpu"></i></div>
-        <div>
-            <span class="component-type">Controller</span>
-            <h2>{{ controller.name|default:'ESP32-S3 monitor' }}</h2>
-            <p><code>{{ controller.identifier|default:'esp32-01' }}</code> &middot; Source-feeder distributor tap &middot; Wi-Fi telemetry</p>
+    <article class="device-summary-panel" data-controller-card data-online="{{ online|yesno:'true,false' }}">
+        <div class="device-enclosure" aria-hidden="true">
+            <svg viewBox="0 0 180 220" class="device-enclosure-svg"><rect x="35" y="15" width="110" height="170" rx="12" class="enclosure-shadow"/><rect x="30" y="10" width="110" height="170" rx="10" class="enclosure-body"/><rect x="38" y="18" width="94" height="154" rx="5" class="enclosure-face"/><g class="enclosure-screws"><circle cx="42" cy="22" r="3"/><circle cx="128" cy="22" r="3"/><circle cx="42" cy="168" r="3"/><circle cx="128" cy="168" r="3"/></g><text x="85" y="91" text-anchor="middle" class="enclosure-brand">FaultWatch</text><text x="85" y="108" text-anchor="middle" class="enclosure-model">ESP32-S3</text><path d="M66 180v15h14v-15m12 0v15h14v-15" class="enclosure-connectors"/></svg>
+            <span>Controller illustration</span>
         </div>
-        <span class="hardware-status" data-controller-status>{% if online %}Online{% else %}Offline{% endif %}</span>
+        <div class="device-summary-copy">
+            <div class="device-title-row"><h2>{{ controller.identifier|default:'esp32-01' }}</h2><span class="hardware-status" data-controller-status>{% if online %}Online{% else %}Offline{% endif %}</span></div>
+            <p class="device-distributor">{% firstof controller.feeder.name controller.location 'LV radial distributor' %}</p>
+            <dl class="device-facts">
+                <div><dt>Device type</dt><dd>ESP32-S3 monitor</dd></div>
+                <div><dt>Name</dt><dd>{{ controller.name|default:'ESP32-S3 controller' }}</dd></div>
+                <div><dt>Location</dt><dd>{{ controller.location|default:'Not configured' }}</dd></div>
+                <div><dt>Installation</dt><dd>12 VAC prototype monitoring</dd></div>
+            </dl>
+        </div>
+        <div class="device-connection-panel">
+            <h3>Connection</h3>
+            <dl class="device-facts">
+                <div><dt>Telemetry</dt><dd>Wi-Fi / HTTP API</dd></div>
+                <div><dt>Endpoint</dt><dd><code>/api/readings/</code></dd></div>
+                <div><dt>Last heartbeat</dt><dd data-last-seen>{% if last_seen %}{{ last_seen|date:'d M Y, H:i:s' }}{% else %}No heartbeat received{% endif %}</dd></div>
+            </dl>
+            <a class="device-settings-link" href="{% url 'monitoring:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i> Connection settings <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </div>
     </article>
 
-    <div class="device-component-grid" data-components>
-        {% for component in components %}
-        <article class="device-component" data-component data-online="{{ online|yesno:'true,false' }}">
-            <div class="component-icon {% if 'Current' in component.role %}is-current{% elif 'Voltage' in component.role %}is-voltage{% endif %}">
-                <i class="bi {% if 'Current' in component.role %}bi-activity{% elif 'Voltage' in component.role %}bi-lightning-charge{% else %}bi-cpu{% endif %}"></i>
-            </div>
-            <div class="component-copy">
-                <span class="component-type">{{ component.role }}</span>
-                <h2>{{ component.name }}</h2>
-                <p>{{ component.channel }}</p>
-            </div>
-            <span class="hardware-status" data-component-status>{% if online %}Online{% else %}Offline{% endif %}</span>
-        </article>
-        {% endfor %}
-    </div>
+    <article class="device-hardware-panel">
+        <div class="device-hardware-heading"><h2>Hardware components</h2></div> 
+        <div class="device-hardware-scroll"><table class="device-hardware-table">
+            <thead><tr><th scope="col">Component</th><th scope="col">Type</th><th scope="col">Connection / channel</th><th scope="col">Monitoring</th></tr></thead>
+            <tbody>{% for component in components %}<tr><td><strong>{{ component.name }}</strong></td><td>{{ component.role }}</td><td>{{ component.channel }}</td><td><span class="device-component-note">Via controller</span></td></tr>{% empty %}<tr><td colspan="4">No hardware components configured.</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </article>
 </section>
 {% endblock %}
-
-{% block scripts %}
-<script src="{% static 'monitoring/js/devices.js' %}"></script>
-{% endblock %}
+{% block scripts %}<script src="{% static 'monitoring/js/devices.js' %}"></script>{% endblock %}

@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import Device, Feeder, RelayResetCommand, SensorReading
+from .models import Device, Feeder, RelayResetCommand, SensorReading, Worker
+
+
+@admin.register(Worker)
+class WorkerAdmin(admin.ModelAdmin):
+    list_display = ('worker_id', 'first_name', 'last_name', 'user')
+    search_fields = ('worker_id', 'first_name', 'last_name', 'user__username')
+    autocomplete_fields = ('user',)
 
 
 @admin.register(RelayResetCommand)

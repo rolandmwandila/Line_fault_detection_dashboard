@@ -6,18 +6,25 @@
     <a class="btn btn-outline-custom history-export-top" href="{% url 'monitoring:export_faults_csv' %}{% if filters %}?{{ filters.urlencode }}{% endif %}"><i class="bi bi-download"></i> Export History</a>
 </section>
 
+<div class="history-dashboard-grid">
 <form id="history-filter" method="get" class="history-filters history-filter-grid">
-    <div class="history-field history-field-search"><label for="search">Search</label><div class="history-search-wrap"><i class="bi bi-search"></i><input id="search" name="search" value="{{ filters.search }}" placeholder="Fault type, cause, device…"></div></div>
-    <div class="history-field"><label for="start_date">Start date</label><input id="start_date" type="date" name="start_date" value="{{ filters.start_date }}"></div>
-    <div class="history-field"><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ filters.end_date }}"></div>
-    <div class="history-field"><label for="fault_type">Fault type</label><select id="fault_type" name="fault_type"><option value="">All types</option>{% for value in fault_types %}<option value="{{ value }}" {% if filters.fault_type == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
-    <div class="history-field"><label for="severity">Severity</label><select id="severity" name="severity"><option value="">All severities</option>{% for key,label in severity_choices %}<option value="{{ key }}" {% if filters.severity == key %}selected{% endif %}>{{ label }}</option>{% endfor %}<option value="unclassified" {% if filters.severity == 'unclassified' %}selected{% endif %}>Unclassified</option></select></div>
-    <div class="history-field"><label for="feeder">Source</label><select id="feeder" name="feeder"><option value="">All sources</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }} · {{ f.name }}</option>{% endfor %}</select></div>
-    <div class="history-field"><label for="location">Location</label><input id="location" name="location" value="{{ filters.location }}" placeholder="All locations"></div>
-    <div class="history-field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option><option value="normal" {% if filters.status == 'normal' %}selected{% endif %}>Cleared / no fault</option></select></div>
-    <div class="history-filter-actions"><button class="btn history-search" type="submit"><i class="bi bi-search"></i> Search</button><a class="btn history-reset" href="{% url 'monitoring:fault_history' %}">Reset</a></div>
+    <div class="history-field history-field-search"><label for="search">Search</label><div class="history-search-wrap"><i class="bi bi-search"></i><select id="search_field" name="search_field" aria-label="Search by field"><option value="all" {% if filters.search_field == 'all' or not filters.search_field %}selected{% endif %}>All fields</option><option value="fault_id" {% if filters.search_field == 'fault_id' %}selected{% endif %}>Fault ID</option><option value="fault_type" {% if filters.search_field == 'fault_type' %}selected{% endif %}>Fault type</option><option value="cause" {% if filters.search_field == 'cause' %}selected{% endif %}>Cause</option><option value="source" {% if filters.search_field == 'source' %}selected{% endif %}>Source / device</option><option value="location" {% if filters.search_field == 'location' %}selected{% endif %}>Location</option><option value="severity" {% if filters.search_field == 'severity' %}selected{% endif %}>Severity</option><option value="status" {% if filters.search_field == 'status' %}selected{% endif %}>Status</option></select><input id="search" name="search" value="{{ filters.search }}" placeholder="Search faults, causes, devices or phases"><button class="btn history-search" type="submit">Search</button></div></div>
+    <details class="history-advanced-filters"{% if filter_errors %} open{% endif %}>
+        <summary>More filters</summary>
+        <div class="history-advanced-filter-fields">
+            <div class="history-filters-caption">Refine results</div>
+            <div class="history-field"><label for="start_date">Start date</label><input id="start_date" type="date" name="start_date" value="{{ filters.start_date }}"></div>
+            <div class="history-field"><label for="end_date">End date</label><input id="end_date" type="date" name="end_date" value="{{ filters.end_date }}"></div>
+            <div class="history-field"><label for="fault_type">Fault type</label><select id="fault_type" name="fault_type"><option value="">All types</option>{% for value in fault_types %}<option value="{{ value }}" {% if filters.fault_type == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+            <div class="history-field"><label for="severity">Severity</label><select id="severity" name="severity"><option value="">All severities</option>{% for key,label in severity_choices %}<option value="{{ key }}" {% if filters.severity == key %}selected{% endif %}>{{ label }}</option>{% endfor %}<option value="unclassified" {% if filters.severity == 'unclassified' %}selected{% endif %}>Unclassified</option></select></div>
+            <div class="history-field"><label for="feeder">Source</label><select id="feeder" name="feeder"><option value="">All sources</option>{% for f in feeders %}<option value="{{ f.id }}" {% if filters.feeder == f.id|stringformat:'s' %}selected{% endif %}>{{ f.code }} · {{ f.name }}</option>{% endfor %}</select></div>
+            <div class="history-field"><label for="location">Location</label><input id="location" name="location" value="{{ filters.location }}" placeholder="All locations"></div>
+            <div class="history-field"><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option><option value="active" {% if filters.status == 'active' %}selected{% endif %}>Active</option><option value="normal" {% if filters.status == 'normal' %}selected{% endif %}>Cleared / no fault</option></select></div>
+            {% for error in filter_errors %}<div class="history-filter-error" role="alert"><i class="bi bi-exclamation-circle"></i>{{ error }}</div>{% endfor %}
+            <div class="history-filter-footer"><span>{% if filters.search or filters.start_date or filters.end_date or filters.fault_type or filters.severity or filters.feeder or filters.location or filters.status %}Filters applied{% else %}No filters applied{% endif %}</span><span>{{ total_events }} matching events</span><a class="history-reset" href="{% url 'monitoring:fault_history' %}">Reset filters</a></div>
+        </div>
+    </details>
 </form>
-{% for error in filter_errors %}<div class="history-filter-error" role="alert"><i class="bi bi-exclamation-circle"></i>{{ error }}</div>{% endfor %}
 
 <section class="history-kpis history-kpis-redesign" aria-label="Filtered event summary">
     <article class="history-kpi"><span><i class="bi bi-journal-text"></i> Total Events</span><strong>{{ total_events }}</strong><small>Records matching current filters</small></article>
@@ -30,15 +37,11 @@
     <article class="history-card history-chart-card"><div class="history-panel-heading"><div><h2>Faults over time</h2><p>Daily count of fault-flagged records in the selected results.</p></div></div>
         {% if history_chart_data %}<div class="history-chart-wrap"><canvas id="history-chart" aria-label="Faults over time chart"></canvas></div>{% else %}<div class="history-chart-empty"><i class="bi bi-bar-chart-line"></i><strong>No fault events in this selection</strong><span>Try a wider date range or clear some filters.</span></div>{% endif %}
     </article>
-    <article class="history-card history-severity-card"><div class="history-panel-heading"><div><h2>Faults by severity</h2><p>Severity distribution across filtered fault records.</p></div></div>
-        <div class="severity-bars">{% for row in severity_breakdown %}<div class="severity-bar-row"><span class="severity-name severity-{{ row.severity }}">{{ row.severity|title }}</span><div class="severity-bar-track"><div class="severity-bar-fill severity-{{ row.severity }}" style="width: {{ row.percent }}%"></div></div><b>{{ row.count }}</b><small>{{ row.percent|floatformat:1 }}%</small></div>{% endfor %}</div>
-        {% if not severity_total %}<p class="history-chart-caption">No classified fault events in this selection.</p>{% endif %}
-    </article>
 </section>
 
 <section class="history-card history-table-card history-records-card">
     <div class="history-table-heading"><div><h2>Fault history records</h2><p>{% if recent_count %}Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ recent_count }} matching records.{% else %}No records match the current filters.{% endif %}</p></div>
-        <div class="history-record-actions"><a class="btn btn-outline-custom" href="{% url 'monitoring:export_faults_csv' %}{% if filters %}?{{ filters.urlencode }}{% endif %}"><i class="bi bi-download"></i> Download CSV</a><a class="btn btn-outline-custom" href="{% url 'monitoring:export_reports_pdf' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-pdf"></i> Report PDF</a></div>
+        <div class="history-record-actions"><a class="btn btn-outline-custom" href="{% url 'monitoring:export_faults_csv' %}{% if filters %}?{{ filters.urlencode }}{% endif %}"><i class="bi bi-download"></i> Download CSV</a><button class="btn btn-outline-custom" type="button" data-open-report-dialog><i class="bi bi-file-earmark-pdf"></i> Report PDF</button></div>
     </div>
     <div class="table-responsive history-table-scroll"><table class="history-table history-records-table">
         <thead><tr>
@@ -65,9 +68,134 @@
 </section>
 
 <section class="history-reports history-reports-redesign">
-    <article class="history-card history-quick-reports"><div><h2>Quick reports</h2><p>Export the selected date range, or open the full Reports page for period presets.</p></div><div class="report-actions"><a href="{% url 'monitoring:export_reports_csv' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-spreadsheet"></i> Fault summary CSV</a><a href="{% url 'monitoring:export_reports_pdf' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-pdf"></i> Fault summary PDF</a><a class="history-full-reports-link" href="{% url 'monitoring:reports' %}">Open Reports <i class="bi bi-arrow-right"></i></a></div></article>
-    <article class="history-card history-schedule-card"><div><h2>Report schedule</h2><p>Automated delivery is not configured in this application.</p></div><div class="history-schedule-state"><i class="bi bi-clock-history"></i><span><strong>No active schedule</strong><small>Use Quick Reports or generate a report from the Reports page.</small></span></div></article>
+    <article class="history-card history-quick-reports"><div><h2>Quick reports</h2><p>Export fault summaries for the selected date range.</p></div><div class="report-actions"><a href="{% url 'monitoring:export_reports_csv' %}?report_type=custom{% if filters.start_date %}&amp;start_date={{ filters.start_date|urlencode }}{% endif %}{% if filters.end_date %}&amp;end_date={{ filters.end_date|urlencode }}{% endif %}"><i class="bi bi-file-earmark-spreadsheet"></i> Fault summary CSV</a><button type="button" data-open-report-dialog><i class="bi bi-file-earmark-pdf"></i> Fault summary PDF</button></div></article>
 </section>
+</div>
+
+<style>
+    .history-page-heading { align-items: flex-end; margin-bottom: 16px; }
+    .history-page-heading h1 { margin: 4px 0 2px; font-size: 26px; letter-spacing: -.5px; }
+    .history-page-heading p { font-size: 13px; }
+    .history-dashboard-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        grid-template-areas: "filters filters" "summary reports" "charts charts" "records records";
+        align-items: start;
+        gap: 12px 16px;
+    }
+    body[data-page="fault_history"] .history-dashboard-grid > .history-filter-grid { grid-area: filters; grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; min-width: 0; gap: 10px 12px; margin: 0; padding: 14px 16px; border-color: var(--line); border-radius: 12px; background: var(--card); box-shadow: none; }
+    .history-dashboard-grid .history-field-search,.history-dashboard-grid .history-advanced-filters { grid-column: 1 / -1; }
+    .history-dashboard-grid .history-advanced-filters { min-width: 0; }
+    .history-dashboard-grid .history-advanced-filters summary { width: fit-content; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+    .history-dashboard-grid .history-advanced-filter-fields { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px 12px; margin-top: 12px; }
+    .history-dashboard-grid .history-advanced-filter-fields > .history-filters-caption,
+    .history-dashboard-grid .history-advanced-filter-fields > .history-filter-footer,
+    .history-dashboard-grid .history-advanced-filter-fields > .history-filter-error { grid-column: 1 / -1; }
+    .history-dashboard-grid .history-field { min-width: 0; }
+    .history-dashboard-grid .history-field label { color: var(--muted); font-size: 10px; letter-spacing: .06em; }
+    .history-dashboard-grid .history-field input,.history-dashboard-grid .history-field select { min-height: 38px; padding: 8px 10px; border-color: var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px; }
+    .history-dashboard-grid .history-search-wrap { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 42px; padding: 0 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--muted); }
+    .history-dashboard-grid .history-search-wrap > i { position: static; flex: 0 0 auto; color: var(--muted); }
+    .history-dashboard-grid .history-search-wrap select { flex: 0 0 150px; width: 150px; min-height: 38px; padding: 6px 8px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); font-size: 11px; }
+    .history-dashboard-grid .history-search-wrap input { flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 7px 0; border: 0; background: transparent; box-shadow: none; }
+    .history-dashboard-grid .history-search-wrap .history-search { align-self: stretch; flex: 0 0 auto; min-height: 40px; margin: -1px -10px -1px 0; padding: 0 20px; border: 0; border-radius: 0 8px 8px 0; }
+    .history-dashboard-grid .history-filters-caption { padding-top: 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    .history-dashboard-grid .history-filter-footer { display: flex; align-items: center; gap: 12px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    .history-dashboard-grid .history-filter-footer span:first-child { margin-right: auto; }
+    .history-dashboard-grid .history-filter-footer .history-reset { color: var(--ink); font-weight: 600; text-decoration: none; }
+    .history-dashboard-grid .history-filter-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .history-dashboard-grid .history-filter-error { margin: 0; }
+    .history-dashboard-grid > .history-kpis-redesign { grid-area: summary; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+    .history-dashboard-grid .history-kpis-redesign .history-kpi,
+    .history-dashboard-grid .history-panels-redesign .history-card,
+    .history-dashboard-grid > .history-records-card,
+    .history-dashboard-grid .history-reports-redesign .history-card {
+        border-color: var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: 0 2px 8px rgba(12, 54, 39, .04);
+    }
+    .history-dashboard-grid .history-kpis-redesign .history-kpi { min-height: 96px; padding: 12px 14px; }
+    .history-dashboard-grid .history-kpis-redesign .history-kpi span { font-size: 9px; }
+    .history-dashboard-grid .history-kpis-redesign .history-kpi strong { font-size: 24px; }
+    .history-dashboard-grid > .history-panels-redesign { grid-area: charts; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
+    .history-dashboard-grid .history-panels-redesign .history-card { padding: 16px 18px; }
+    .history-dashboard-grid .history-panel-heading h2,.history-dashboard-grid .history-table-heading h2,.history-dashboard-grid .history-reports-redesign h2 { color: var(--ink); font-size: 15px; }
+    .history-dashboard-grid .history-panel-heading p,.history-dashboard-grid .history-table-heading p,.history-dashboard-grid .history-reports-redesign p { color: var(--muted); font-size: 12px; }
+    .history-dashboard-grid .history-chart-wrap { height: 260px; margin-top: 12px; }
+    .history-dashboard-grid .history-chart-empty { height: 260px; font-size: 12px; }
+    .history-dashboard-grid .history-chart-empty strong { color: var(--ink); font-size: 13px; }
+    .history-dashboard-grid > .history-records-card { grid-area: records; min-width: 0; margin: 0; padding: 14px; }
+    .history-dashboard-grid .history-records-card .history-table-heading { align-items: flex-start; margin-bottom: 12px; }
+    .history-dashboard-grid .history-record-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .history-dashboard-grid .history-records-table { min-width: 760px; }
+    .history-dashboard-grid > .history-reports-redesign { grid-area: reports; display: block; min-width: 0; margin: 0; }
+    .history-dashboard-grid .history-reports-redesign .history-card { align-items: flex-start; flex-direction: column; padding: 16px 18px; }
+    .history-dashboard-grid .history-quick-reports .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .history-dashboard-grid .history-quick-reports .report-actions a,.history-dashboard-grid .history-quick-reports .report-actions button { padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 12px; }
+    .history-dashboard-grid .history-quick-reports .report-actions a:hover,.history-dashboard-grid .history-quick-reports .report-actions button:hover { background: var(--bg); }
+    @media (max-width: 1000px) {
+        .history-dashboard-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "filters" "summary" "charts" "reports" "records"; }
+        body[data-page="fault_history"] .history-dashboard-grid > .history-filter-grid,.history-dashboard-grid .history-advanced-filter-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .history-dashboard-grid > .history-panels-redesign { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .history-dashboard-grid > .history-reports-redesign { grid-area: reports; }
+    }
+    @media (max-width: 700px) {
+        .history-page-heading { align-items: flex-start; }
+        .history-dashboard-grid > .history-kpis-redesign { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .history-dashboard-grid > .history-panels-redesign { grid-template-columns: minmax(0, 1fr); }
+        body[data-page="fault_history"] .history-dashboard-grid > .history-filter-grid,.history-dashboard-grid .history-advanced-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .history-dashboard-grid .history-records-card .history-table-heading { align-items: flex-start; }
+        .history-dashboard-grid .history-search-wrap { flex-wrap: wrap; padding: 7px 10px; }
+        .history-dashboard-grid .history-search-wrap select { flex-basis: 135px; width: 135px; }
+        .history-dashboard-grid .history-search-wrap input { flex-basis: calc(100% - 180px); }
+    }
+    .report-dialog .report-scope { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--muted); font-size: 12px; }
+    .report-dialog .report-auth-notice { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 12px; }
+    .report-dialog .report-auth-notice a { color: var(--green-800); font-weight: 700; }
+    .report-dialog .report-dialog-error { min-height: 1.2em; color: #b42318; font-size: 11px; font-weight: 600; }
+    .report-dialog .report-field-error { min-height: 1em; color: #b42318; font-size: 10px; font-weight: 600; }
+    .report-dialog .report-signature-preview { min-height: 26px; padding: 4px 2px; color: var(--ink); font: italic 18px Georgia, serif; }
+    .report-dialog .report-confirmation { display: flex; align-items: flex-start; gap: 8px; color: var(--ink); font-size: 11px; }
+    .report-dialog .report-confirmation input { margin-top: 2px; }
+    .report-dialog [aria-invalid="true"] { border-color: #b42318; }
+    .report-dialog [hidden] { display: none !important; }
+</style>
+<dialog class="report-dialog" id="report-dialog" aria-labelledby="report-dialog-title">
+    <form method="post" action="{% url 'monitoring:export_fault_history_pdf' %}" class="report-dialog-form" id="report-dialog-form" novalidate>
+        {% csrf_token %}
+        <div class="report-dialog-heading">
+            <div><h2 id="report-dialog-title">Fault history PDF report</h2><p>Review the report scope and enter the operator sign-off details.</p></div>
+            <button type="button" class="report-dialog-close" data-close-report-dialog aria-label="Close dialog"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </div>
+        <p class="report-scope" data-report-scope>
+            Report period: <strong data-report-period>{{ report_start_date }} to {{ report_end_date }}</strong>.
+            Other history filters are applied to this date range. Current history results: {{ total_events }} record(s).
+        </p>
+        <p class="report-auth-notice" data-report-auth-notice {% if request.user.is_authenticated %}hidden{% endif %}>
+            Sign in with your FaultWatch account in another tab, then return here and retry the download.
+            <a href="{% url 'login' %}?next={% url 'monitoring:fault_history' %}" target="_blank" rel="noopener">Sign in</a>
+        </p>
+        <div class="report-dialog-fields">
+            <label class="report-dialog-field"><span>Start date</span><input type="date" name="date_from" value="{{ report_start_date }}" required aria-describedby="error-date_from"><span class="report-field-error" id="error-date_from" data-error-for="date_from"></span></label>
+            <label class="report-dialog-field"><span>End date</span><input type="date" name="date_to" value="{{ report_end_date }}" required aria-describedby="error-date_to"><span class="report-field-error" id="error-date_to" data-error-for="date_to"></span></label>
+            <label class="report-dialog-field"><span>Fault causes</span><textarea name="fault_causes" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
+            <label class="report-dialog-field"><span>Corrections made</span><textarea name="corrections_made" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
+            <label class="report-dialog-field"><span>Limitations</span><textarea name="limitations" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
+            <label class="report-dialog-field"><span>Recommendations</span><textarea name="operator_recommendations" rows="3" maxlength="3000" placeholder="One point per line"></textarea></label>
+            <label class="report-dialog-field"><span>Operator name</span><input type="text" name="operator_name" maxlength="120" autocomplete="name" value="{{ report_operator_name }}" required aria-describedby="error-operator_name"><span class="report-field-error" id="error-operator_name" data-error-for="operator_name"></span></label>
+            <label class="report-dialog-field"><span>Worker ID</span><input type="text" name="worker_id" maxlength="80" value="{{ report_worker_id }}" required aria-describedby="error-worker_id"><span class="report-field-error" id="error-worker_id" data-error-for="worker_id"></span></label>
+            <label class="report-dialog-field report-signature-field"><span>Typed signature</span><input type="text" name="signature" maxlength="120" autocomplete="off" required aria-describedby="error-signature" data-signature-input><span class="report-signature-preview" data-signature-preview aria-live="polite">Your signature will appear here</span><span class="report-field-error" id="error-signature" data-error-for="signature"></span></label>
+        </div>
+        <label class="report-confirmation"><input type="checkbox" name="confirm_report" required aria-describedby="error-confirm_report"><span>I confirm that the information entered is accurate and suitable for this report.</span></label>
+        <span class="report-field-error" id="error-confirm_report" data-error-for="confirm_report"></span>
+        <p class="report-dialog-error" data-report-error role="alert" aria-live="assertive"></p>
+        <div class="report-dialog-actions">
+            <button class="btn history-reset" type="button" data-close-report-dialog>Cancel</button>
+            <button class="btn history-search" type="submit" data-report-submit><i class="bi bi-file-earmark-pdf"></i> Download PDF</button>
+        </div>
+    </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -86,6 +214,146 @@ document.addEventListener('DOMContentLoaded', function(){
     var start=document.getElementById('start_date'), end=document.getElementById('end_date'), form=document.getElementById('history-filter');
     if(start&&end){start.addEventListener('change',function(){end.min=start.value;});if(start.value)end.min=start.value;}
     if(form)form.addEventListener('submit',function(event){if(start&&end&&start.value&&end.value&&end.value<start.value){event.preventDefault();end.setCustomValidity('End date must be the same as or later than start date.');end.reportValidity();}else if(end){end.setCustomValidity('');}});
+    var reportDialog=document.getElementById('report-dialog');
+    document.querySelectorAll('[data-open-report-dialog]').forEach(function(button){button.addEventListener('click',function(){if(reportDialog)reportDialog.showModal();});});
+    document.querySelectorAll('[data-close-report-dialog]').forEach(function(button){button.addEventListener('click',function(){if(reportDialog)reportDialog.close();});});
+    if(reportDialog)reportDialog.addEventListener('click',function(event){if(event.target===reportDialog)reportDialog.close();});
+    var reportForm=document.getElementById('report-dialog-form');
+    if(reportForm){
+        var reportError=reportForm.querySelector('[data-report-error]');
+        var reportStart=reportForm.elements.namedItem('date_from');
+        var reportEnd=reportForm.elements.namedItem('date_to');
+        var reportPeriod=reportForm.querySelector('[data-report-period]');
+        var signatureInput=reportForm.querySelector('[data-signature-input]');
+        var signaturePreview=reportForm.querySelector('[data-signature-preview]');
+        var submitButton=reportForm.querySelector('[data-report-submit]');
+        function clearReportErrors(){
+            reportForm.querySelectorAll('[data-error-for]').forEach(function(node){node.textContent='';});
+            reportForm.querySelectorAll('[aria-invalid="true"]').forEach(function(node){node.removeAttribute('aria-invalid');});
+            reportError.textContent='';
+        }
+        function setReportFieldError(name,message){
+            var messageNode=reportForm.querySelector('[data-error-for="'+name+'"]');
+            var field=reportForm.elements.namedItem(name);
+            if(messageNode)messageNode.textContent=message;
+            if(field&&field.setAttribute)field.setAttribute('aria-invalid','true');
+        }
+        function updateSignaturePreview(){
+            var value=signatureInput.value.trim();
+            signaturePreview.textContent=value||'Your signature will appear here';
+        }
+        function updateReportPeriod(){
+            reportPeriod.textContent=(reportStart.value||'Choose start date')+' to '+(reportEnd.value||'Choose end date');
+            reportEnd.min=reportStart.value;
+        }
+        reportStart.addEventListener('input',updateReportPeriod);
+        reportEnd.addEventListener('input',updateReportPeriod);
+        updateReportPeriod();
+        signatureInput.addEventListener('input',updateSignaturePreview);
+        reportForm.querySelectorAll('input,textarea').forEach(function(field){
+            field.addEventListener('input',function(){
+                var name=field.name;
+                var errorNode=reportForm.querySelector('[data-error-for="'+name+'"]');
+                if(errorNode)errorNode.textContent='';
+                field.removeAttribute('aria-invalid');
+                reportError.textContent='';
+            });
+        });
+        reportForm.addEventListener('submit',async function(event){
+            event.preventDefault();
+            clearReportErrors();
+            var invalidField=null;
+            if(!reportStart.value){
+                setReportFieldError('date_from','Choose a start date.');
+                invalidField=reportStart;
+            }
+            if(!reportEnd.value){
+                setReportFieldError('date_to','Choose an end date.');
+                invalidField=invalidField||reportEnd;
+            }else if(reportStart.value&&reportEnd.value<reportStart.value){
+                setReportFieldError('date_to','End date must be the same as or later than start date.');
+                invalidField=invalidField||reportEnd;
+            }
+            ['operator_name','worker_id','signature'].forEach(function(name){
+                var field=reportForm.elements.namedItem(name);
+                if(!field.value.trim()){
+                    setReportFieldError(name,'This field is required.');
+                    invalidField=invalidField||field;
+                }
+            });
+            var confirmation=reportForm.elements.namedItem('confirm_report');
+            if(!confirmation.checked){
+                setReportFieldError('confirm_report','Confirm that the report information is accurate.');
+                invalidField=invalidField||confirmation;
+            }
+            if(invalidField){invalidField.focus();return;}
+
+            var formData=new FormData(reportForm);
+            var filters=document.getElementById('history-filter');
+            if(filters){
+                new FormData(filters).forEach(function(value,key){
+                    if(key==='start_date'||key==='end_date')return;
+                    formData.set(key,value);
+                });
+            }
+            var csrf=formData.get('csrfmiddlewaretoken');
+            submitButton.disabled=true;
+            submitButton.setAttribute('aria-busy','true');
+            try{
+                var response=await fetch(reportForm.action,{
+                    method:'POST',
+                    headers:{'X-CSRFToken':csrf,'Accept':'application/pdf, application/json'},
+                    body:formData,
+                    credentials:'same-origin'
+                });
+                if(response.redirected){
+                    reportForm.querySelector('[data-report-auth-notice]').hidden=false;
+                    reportError.textContent='Sign-in is required to download this report.';
+                    return;
+                }
+                if(!response.ok){
+                    var body=await response.text();
+                    var message=body;
+                    try{
+                        var payload=JSON.parse(body);
+                        message=payload.error||payload.detail||body;
+                        if(response.status===401){
+                            reportForm.querySelector('[data-report-auth-notice]').hidden=false;
+                        }
+                        Object.keys(payload.errors||{}).forEach(function(name){
+                            setReportFieldError(name,payload.errors[name]);
+                        });
+                    }catch(parseError){
+                        message=body||('Report request failed ('+response.status+').');
+                    }
+                    reportError.textContent=message.slice(0,600)||('Report request failed ('+response.status+').');
+                    return;
+                }
+                var contentType=response.headers.get('Content-Type')||'';
+                if(contentType.indexOf('application/pdf')===-1){
+                    var unexpected=await response.text();
+                    throw new Error(unexpected.slice(0,600)||'The server did not return a PDF.');
+                }
+                var blob=await response.blob();
+                var disposition=response.headers.get('Content-Disposition')||'';
+                var filename=(disposition.match(/filename="?([^";]+)"?/i)||[])[1]||'faultwatch_report.pdf';
+                var downloadUrl=URL.createObjectURL(blob);
+                var link=document.createElement('a');
+                link.href=downloadUrl;
+                link.download=filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(function(){URL.revokeObjectURL(downloadUrl);},1000);
+                reportDialog.close();
+            }catch(error){
+                reportError.textContent=error.message||'Unable to download the report. Try again.';
+            }finally{
+                submitButton.disabled=false;
+                submitButton.removeAttribute('aria-busy');
+            }
+        });
+    }
 });
 </script>
 {% endblock %}

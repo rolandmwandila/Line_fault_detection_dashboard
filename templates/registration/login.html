@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="auth-page" aria-labelledby="login-title">
+    <style>
+        .auth-page { max-width: 520px; margin: 48px auto; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); }
+        .auth-page h1 { margin: 0 0 8px; font-size: 24px; }
+        .auth-page p { color: var(--muted); }
+        .auth-page .auth-field { display: grid; gap: 6px; margin: 18px 0; }
+        .auth-page input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+        .auth-page .auth-errors { color: #b42318; font-size: 13px; }
+        .auth-page button { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--green-800); color: #fff; font-weight: 700; }
+    </style>
+    <h1 id="login-title">Sign in to FaultWatch</h1>
+    <p>Sign in with your worker ID and FaultWatch account password to generate the protected PDF report.</p>
+    {% if form.errors %}
+        <p class="auth-errors" role="alert">The worker ID or password was not recognized. Please try again.</p>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <label class="auth-field" for="{{ form.username.id_for_label }}">
+            <span>Worker ID</span>
+            {{ form.username }}
+            {{ form.username.errors }}
+        </label>
+        <label class="auth-field" for="{{ form.password.id_for_label }}">
+            <span>Password</span>
+            {{ form.password }}
+            {{ form.password.errors }}
+        </label>
+        <button type="submit">Sign in</button>
+    </form>
+</section>
+{% endblock %}

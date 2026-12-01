@@ -3,12 +3,14 @@
 Every function here takes plain dicts/lists rather than querysets or model
 instances, so this module can be exercised directly (see the __main__ block)
 without a Django environment — useful in CI, and how it was verified while
-building this without a live server available.
+building this without a live server available. The package also contains the
+database-backed Fault History PDF report builder.
 """
 import csv
 import io
 from datetime import datetime
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -86,7 +88,26 @@ def _styles():
     styles.add(ParagraphStyle('SubHeading', parent=styles['Heading2'], fontSize=11.5, textColor=BRAND_GREEN, spaceBefore=10, spaceAfter=6))
     styles.add(ParagraphStyle('BodyText2', parent=styles['Normal'], fontSize=9.5, leading=14, textColor=colors.HexColor('#22302a')))
     styles.add(ParagraphStyle('Recommendation', parent=styles['Normal'], fontSize=9.5, leading=14, leftIndent=12, spaceAfter=6))
+    styles.add(ParagraphStyle('OperatorBullet', parent=styles['Normal'], fontSize=9.5, leading=14, leftIndent=16, firstLineIndent=0, bulletIndent=3, spaceAfter=4, textColor=colors.HexColor('#22302a')))
     return styles
+
+
+def _append_bullets(story, items, style):
+    for item in items:
+        story.append(Paragraph(escape(str(item)), style, bulletText='-'))
+
+
+def _operator_items(value):
+    items = []
+    for line in value.splitlines():
+        item = line.strip()
+        if item.startswith(('- ', '* ', '• ')):
+            item = item[2:].strip()
+        elif len(item) > 2 and item[0].isdigit() and item[1:3] in ('. ', ') '):
+            item = item[3:].strip()
+        if item:
+            items.append(item)
+    return items
 
 
 def _cover_page(story, doc):
@@ -145,8 +166,19 @@ def _cover_background(cnv, doc, context):
     cnv.drawString(35 * mm, 128 * mm, f"Generated: {context['generated_at']}")
     cnv.setFont('Helvetica-Bold', 15)
     cnv.drawCentredString(width / 2, 88 * mm, 'Prepared by')
+    operator_details = context.get('operator_details') or {}
     cnv.setFont('Helvetica-Bold', 14)
-    cnv.drawCentredString(width / 2, 74 * mm, 'the FaultWatch Distribution Monitoring Team')
+    cnv.drawCentredString(
+        width / 2,
+        74 * mm,
+        operator_details.get('operator_name') or 'the FaultWatch Distribution Monitoring Team',
+    )
+    if operator_details.get('worker_id'):
+        cnv.setFont('Helvetica', 10)
+        cnv.drawCentredString(width / 2, 65 * mm, f"Worker ID: {operator_details['worker_id']}")
+    if operator_details.get('signature'):
+        cnv.setFont('Helvetica-Oblique', 11)
+        cnv.drawCentredString(width / 2, 55 * mm, f"Signature: {operator_details['signature']}")
 
 
 def _kv_table(rows, col_widths=(60 * mm, 60 * mm)):
@@ -279,14 +311,41 @@ def render_fault_report_pdf(context):
             ('ALIGN', (1, 0), (1, -1), 'CENTER'),
         ]))
         story.append(cause_table)
-    else:
+    elif not (context.get('operator_details') or {}).get('fault_causes'):
         story.append(Paragraph('No fault causes recorded in this period.', styles['BodyText2']))
+    operator_details = context.get('operator_details') or {}
+    if operator_details.get('fault_causes'):
+        story.append(Paragraph('Operator-reported causes', styles['SubHeading']))
+        _append_bullets(story, _operator_items(operator_details['fault_causes']), styles['OperatorBullet'])
     story.append(Spacer(1, 6 * mm))
+
+    if operator_details:
+        story.append(Paragraph('Corrections Made', styles['SectionHeading']))
+        correction_items = _operator_items(operator_details.get('corrections_made', ''))
+        if correction_items:
+            _append_bullets(story, correction_items, styles['OperatorBullet'])
+        else:
+            story.append(Paragraph('No corrections were recorded by the operator.', styles['BodyText2']))
+        story.append(Spacer(1, 4 * mm))
+
+        story.append(Paragraph('Limitations', styles['SectionHeading']))
+        limitation_items = _operator_items(operator_details.get('limitations', ''))
+        if limitation_items:
+            _append_bullets(story, limitation_items, styles['OperatorBullet'])
+        else:
+            story.append(Paragraph('No limitations were recorded by the operator.', styles['BodyText2']))
+        story.append(Spacer(1, 4 * mm))
 
     # Recommendations
     story.append(Paragraph('Recommendations', styles['SectionHeading']))
-    for rec in context['recommendations']:
-        story.append(Paragraph(f'- {rec}', styles['Recommendation']))
+    _append_bullets(story, context['recommendations'], styles['OperatorBullet'])
+    if operator_details.get('operator_recommendations'):
+        story.append(Paragraph('Operator recommendations', styles['SubHeading']))
+        _append_bullets(
+            story,
+            _operator_items(operator_details['operator_recommendations']),
+            styles['OperatorBullet'],
+        )
     story.append(Spacer(1, 6 * mm))
 
     # System performance summary

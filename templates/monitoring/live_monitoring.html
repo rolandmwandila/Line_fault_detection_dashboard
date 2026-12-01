@@ -1,74 +1,121 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% load static %}
 
 {% block content %}
-<form class="live-filter-bar live-filter-compact" method="get" data-live-filter-form>
-    <div class="live-filter-field">
-        <label for="filter-feeder">Source</label>
-        <select id="filter-feeder" name="feeder" data-filter-feeder>
-            <option value="">All sources</option>
-            {% for feeder in feeders %}<option value="{{ feeder.id }}" {% if selected_feeder == feeder.id|stringformat:'s' %}selected{% endif %}>{{ feeder.code }} · {{ feeder.name }}</option>{% endfor %}
-        </select>
+<link rel="stylesheet" href="{% static 'monitoring/css/live_monitoring.css' %}?v=20261031-9">
+<div class="fw-live-page">
+    <div class="fw-live-stale" id="fw-live-stale" role="status" aria-live="polite" {% if latest_reading and live_device_online %}hidden{% endif %}>
+        <span class="fw-stale-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle-fill"></i></span>
+        <div class="fw-stale-copy">
+            <div class="fw-stale-heading"><strong id="fw-stale-title">{% if not live_device_online %}OFFLINE{% else %}WAITING FOR TELEMETRY{% endif %}</strong><span id="fw-stale-age"></span></div>
+            <span id="fw-stale-description">{% if not live_device_online %}The device isn't reporting. Values shown are from its last received reading.{% else %}Waiting for a current reading from the monitoring device.{% endif %}</span>
+            <small>Last received <time id="fw-last-packet">{% if latest_reading %}{{ latest_reading.timestamp|date:'d M Y H:i:s' }}{% else %}Unavailable{% endif %}</time></small>
+        </div>
+        <button class="fw-stale-dismiss" type="button" aria-label="Dismiss offline notice" data-dismiss-live-stale><i class="bi bi-x-lg" aria-hidden="true"></i></button>
     </div>
-</form>
 
-<section class="live-top-panels" aria-label="Alarm and latest event">
-    <article class="live-insight-card live-alarm-card" data-alarm-card>
-        <div class="live-panel-heading">
-            <span class="live-panel-icon" data-alarm-icon><i class="bi bi-check-lg"></i></span>
-            <div><h2>Alarm Panel</h2><p>Current live alarm status and recent events.</p></div>
-        </div>
-        <div class="live-alarm-message {% if not latest_reading or not live_device_online %}is-warning{% elif latest_reading.fault_status %}is-fault{% else %}is-normal{% endif %}" id="live-alarm" role="status" aria-live="polite">{% if latest_reading and live_device_online %}{% if latest_reading.fault_status %}Active fault: {{ latest_reading.fault_type|default:'Electrical fault active' }}{% else %}No active alarm.{% endif %}{% elif not live_device_online %}Monitoring device disconnected. Current alarm state unavailable.{% else %}Waiting for live telemetry; alarm state unavailable.{% endif %}</div>
-        <small class="live-alarm-updated">Latest reading: <time data-alarm-time>{% if latest_reading %}{{ latest_reading.timestamp|date:'H:i:s' }}{% else %}No reading{% endif %}</time></small>
-    </article>
-    <article class="live-insight-card live-latest-card">
-        <div class="live-panel-heading compact"><span class="live-heading-symbol"><i class="bi bi-clock-history"></i></span><h2>Latest Event</h2></div>
-        <div id="live-latest-event" class="live-latest-event">
-            {% if recent_live_events %}{% with event=recent_live_events.0 %}
-            <span class="event-status-dot {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}"></span>
-            <div class="latest-event-body"><div class="latest-event-meta"><time data-latest-event-time>{{ event.timestamp|date:'H:i:s' }}</time><span class="event-pill {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}" data-latest-event-pill>{% if event.fault_status %}FAULT{% else %}MEASUREMENT{% endif %}</span></div><strong data-latest-event-title>{% if event.fault_status %}{{ event.fault_type|default:'Electrical fault' }}{% else %}Normal measurement{% endif %}</strong><p data-latest-event-detail>{% if event.fault_status %}{{ event.fault_location|default:'Fault detected' }}{% if event.fault_distance is not None %} · {{ event.fault_distance|floatformat:2 }} km{% endif %}{% else %}Voltage and current measurement received from {{ event.device.name }}.{% endif %}</p></div>
-            {% endwith %}{% else %}<span class="event-status-dot is-unknown"></span><div class="latest-event-body"><strong>No readings available</strong><p>Latest event is unavailable until telemetry arrives.</p></div>{% endif %}
-        </div>
-        <a class="latest-event-link" href="{% url 'monitoring:fault_history' %}">Inspect fault history <i class="bi bi-arrow-right"></i></a>
-    </article>
-</section>
+    <section class="fw-live-overview" aria-label="Distributor and fault status">
+        <article class="fw-live-panel fw-feeder-panel">
+            <div class="fw-panel-heading"><div><h2>Feeder Status</h2><p>{% if latest_reading %}{{ latest_reading.device.feeder.code|default:latest_reading.device.identifier }} · {{ latest_reading.device.feeder.name|default:latest_reading.device.name }}{% else %}Selected distribution source{% endif %}</p></div><span class="fw-line-legend"><i class="is-reported"></i> Monitored line <i class="is-fault"></i> Reported fault</span></div>
+            <form class="fw-live-filter-card fw-feeder-filter" method="get" data-live-filter-form aria-label="Live monitoring filters">
+                <label for="filter-feeder">Distributor</label>
+                <select id="filter-feeder" name="feeder" data-filter-feeder>
+                    <option value="">All distributors</option>
+                    {% for feeder in feeders %}<option value="{{ feeder.id }}" {% if selected_feeder == feeder.id|stringformat:'s' %}selected{% endif %}>{{ feeder.code }} · {{ feeder.name }}</option>{% endfor %}
+                </select>
+                {% if selected_device %}<input type="hidden" name="device" value="{{ selected_device }}" data-selected-device>{% endif %}
+                <span class="fw-selected-device">Device: <strong id="fw-selected-device">{{ live_device.identifier|default:'No reporting device' }}</strong></span>
+            </form>
+            <div class="fw-feeder-diagram {% if latest_reading and latest_reading.fault_status %}has-fault{% endif %} {% if not live_device_online %}is-offline{% endif %}" id="fw-feeder-diagram" data-fault="{% if latest_reading and latest_reading.fault_status %}true{% else %}false{% endif %}">
+                <div class="fw-line-node fw-source-node"><span class="fw-source-icon"><i class="bi bi-lightning-charge-fill"></i></span><strong>Transformer</strong><small>Step-down supply</small></div>
+                <div class="fw-line-track"><span class="fw-line-base"></span><span class="fw-line-reported-fault" id="fw-line-reported-fault" {% if not latest_reading or not latest_reading.fault_status %}hidden{% endif %}><i class="bi bi-lightning-fill"></i><b>Fault reported · location not plotted</b></span><span class="fw-line-device" aria-hidden="true"></span></div>
+                <div class="fw-line-node fw-device-node"><span class="fw-device-icon"><i class="bi bi-cpu"></i></span><strong id="fw-device-name">{% if latest_reading %}{{ latest_reading.device.name|default:latest_reading.device.identifier }}{% else %}Monitoring device{% endif %}</strong><small id="fw-device-status">{% if live_device_online %}Reporting{% else %}Not reporting{% endif %}</small></div>
+            </div>
+            <p class="fw-diagram-note"><i class="bi bi-info-circle"></i> Schematic only; route geometry and scale are not available.</p>
+        </article>
 
-<div class="live-measurement-grid" aria-label="Live electrical measurements">
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-r-icon"></i>Voltage (R)</h6><div class="gauge-svg-wrap" data-gauge="voltage-r" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_r_voltage|default:'0' }}"></div><span class="gauge-caption">Nominal 12 VAC RMS</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-y-icon"></i>Voltage (Y)</h6><div class="gauge-svg-wrap" data-gauge="voltage-y" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_y_voltage|default:'0' }}"></div><span class="gauge-caption">Nominal 12 VAC RMS</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-b-icon"></i>Voltage (B)</h6><div class="gauge-svg-wrap" data-gauge="voltage-b" data-gauge-min="0" data-gauge-max="15" data-gauge-value="{{ latest_reading.phase_b_voltage|default:'0' }}"></div><span class="gauge-caption">Nominal 12 VAC RMS</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-bar-chart-line-fill"></i>Average Load</h6><div class="gauge-svg-wrap" data-gauge="avg-load" data-gauge-min="0" data-gauge-max="100" data-gauge-value="{{ avg_load|default:'0' }}"></div><span class="gauge-caption">Average over selected range</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-crosshair"></i>Total Load</h6><div class="gauge-svg-wrap" data-gauge="total-load" data-gauge-min="0" data-gauge-max="100" data-gauge-value="{{ latest_reading.system_load|default:'0' }}"></div><span class="gauge-caption">Current system load</span></article>
-    <article class="gauge-card readout-card live-measurement-card"><h6><i class="bi bi-lightning-charge-fill"></i>Energy</h6><div class="readout-value" id="live-energy">{% if latest_reading %}{{ latest_reading.energy_kwh|floatformat:3 }}{% else %}--{% endif %}</div><span class="readout-unit">kWh</span><span class="gauge-caption">This reading</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-r-icon"></i>Current (R)</h6><div class="gauge-svg-wrap" data-gauge="current-r" data-gauge-min="0" data-gauge-max="5000" data-gauge-value="{{ latest_reading.phase_r_current|default:'0' }}"></div><span class="gauge-caption">ACS712 · 0–5000 mA range</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-y-icon"></i>Current (Y)</h6><div class="gauge-svg-wrap" data-gauge="current-y" data-gauge-min="0" data-gauge-max="5000" data-gauge-value="{{ latest_reading.phase_y_current|default:'0' }}"></div><span class="gauge-caption">ACS712 · 0–5000 mA range</span></article>
-    <article class="gauge-card live-measurement-card"><h6><i class="bi bi-activity phase-b-icon"></i>Current (B)</h6><div class="gauge-svg-wrap" data-gauge="current-b" data-gauge-min="0" data-gauge-max="5000" data-gauge-value="{{ latest_reading.phase_b_current|default:'0' }}"></div><span class="gauge-caption">ACS712 · 0–5000 mA range</span></article>
-    <article class="gauge-card readout-card live-measurement-card"><h6><i class="bi bi-plug"></i>Supply Type</h6><div class="readout-value">{% if latest_reading %}RMS input{% else %}--{% endif %}</div><span class="gauge-caption">AC supply · configured sensor</span></article>
-    <article class="gauge-card readout-card live-measurement-card"><h6><i class="bi bi-lightning-charge"></i>Active Power</h6><div class="readout-value" id="live-power">{% if latest_reading %}{{ latest_reading.active_power|floatformat:1 }}{% else %}--{% endif %}</div><span class="readout-unit">W</span><span class="gauge-caption">Measured active power</span></article>
-    <article class="gauge-card readout-card live-measurement-card"><h6><i class="bi bi-speedometer2"></i>Frequency</h6><div class="readout-value" id="live-frequency">{% if latest_reading %}{{ latest_reading.frequency|floatformat:2 }}{% else %}--{% endif %}</div><span class="readout-unit">Hz</span><span class="gauge-caption">Measured frequency</span></article>
+        <article class="fw-live-panel fw-fault-panel fw-fault-event-toggle {% if latest_reading and latest_reading.fault_status %}is-fault{% elif latest_reading and live_device_online %}is-clear{% else %}is-unavailable{% endif %}" data-alarm-card aria-label="Fault status and event timeline">
+            <div class="fw-fault-view-toggle" role="group" aria-label="Choose status panel">
+                <button type="button" class="is-active" data-event-view="fault" aria-pressed="true">Fault Status</button>
+                <button type="button" data-event-view="timeline" aria-pressed="false">Event Timeline</button>
+            </div>
+            <div class="fw-fault-view-stage">
+                <section class="fw-fault-view is-active" id="fault-status-view" data-event-panel="fault" aria-label="Fault status" aria-hidden="false">
+                    <div class="fw-fault-head"><span class="fw-fault-mark"><i class="bi bi-exclamation-triangle-fill"></i></span><strong id="fw-fault-heading">{% if latest_reading and latest_reading.fault_status %}LAST RECORDED FAULT{% else %}FAULT STATUS{% endif %}</strong><span class="fw-fault-badge {% if latest_reading and latest_reading.fault_status %}is-fault{% elif latest_reading and live_device_online %}is-clear{% else %}is-unavailable{% endif %}" id="fw-fault-badge">{% if latest_reading and latest_reading.fault_status %}Detected{% elif latest_reading and live_device_online %}No active fault{% else %}Unavailable{% endif %}</span></div>
+                    <div class="fw-fault-body"><div class="fw-fault-type"><strong id="fw-fault-type">{% if latest_reading and latest_reading.fault_status %}{{ latest_reading.fault_type|default:'Electrical fault' }}{% elif latest_reading and live_device_online %}No active fault{% else %}—{% endif %}</strong><span id="fw-fault-label">{% if latest_reading and latest_reading.fault_status %}{{ latest_reading.fault_location|default:'Reported fault' }}{% elif latest_reading and live_device_online %}Latest reading reports no active fault{% else %}Fault state unavailable{% endif %}</span></div><div class="fw-fault-facts"><div><span>Distance from transformer</span><strong id="fw-fault-distance">{% if latest_reading and latest_reading.fault_status and latest_reading.fault_distance is not None %}{{ latest_reading.fault_distance|floatformat:2 }} km{% else %}—{% endif %}</strong></div><div><span>Recorded at</span><strong id="fw-fault-time">{% if latest_reading and latest_reading.fault_status %}{{ latest_reading.timestamp|date:'H:i:s' }}{% else %}—{% endif %}</strong><small id="fw-fault-date">{% if latest_reading and latest_reading.fault_status %}{{ latest_reading.timestamp|date:'d M Y' }}{% endif %}</small></div></div></div>
+                    <div class="fw-fault-actions"><a href="{% url 'monitoring:fault_history' %}" class="btn btn-outline-custom"><i class="bi bi-journal-text"></i> View history</a><span id="fw-fault-updated">Last reading: {% if latest_reading %}{{ latest_reading.timestamp|date:'H:i:s' }}{% else %}Unavailable{% endif %}</span></div>
+                </section>
+                <section class="fw-fault-view" id="timeline-view" data-event-panel="timeline" aria-label="Event timeline" aria-hidden="true" inert>
+                    <div class="fw-fault-view-heading">
+                        <div><h2>Recent Events</h2><p>Recorded telemetry events</p></div>
+                        <div class="fw-event-filters" role="group" aria-label="Filter events"><button type="button" class="is-active" data-event-filter="all" aria-pressed="true">All</button><button type="button" data-event-filter="fault" aria-pressed="false">Faults</button><button type="button" data-event-filter="measurement" aria-pressed="false">Measurements</button></div>
+                    </div>
+                    <ul class="event-timeline fw-event-list" id="timeline-events">
+                        {% for event in recent_live_events %}<li class="timeline-row {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}" data-event-kind="{% if event.fault_status %}fault{% else %}measurement{% endif %}" data-reading-id="{{ event.id }}"><span class="timeline-marker"></span><time class="event-time">{{ event.timestamp|date:'H:i:s' }}<small>{{ event.timestamp|date:'d M Y' }}</small></time><div class="event-content"><strong>{% if event.fault_status %}{{ event.fault_type|default:'Electrical fault' }}{% else %}Normal measurement{% endif %}</strong><small>{% if event.fault_status %}{{ event.fault_location|default:'Fault detected' }}{% if event.fault_distance is not None %} · {{ event.fault_distance|floatformat:2 }} km{% endif %}{% else %}R {{ event.phase_r_voltage|floatformat:1 }} V · Y {{ event.phase_y_voltage|floatformat:1 }} V · B {{ event.phase_b_voltage|floatformat:1 }} V{% endif %}</small></div><span class="event-pill {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}">{% if event.fault_status %}FAULT{% else %}MEASUREMENT{% endif %}</span></li>{% empty %}<li class="timeline-empty">No recorded telemetry events for this source.</li>{% endfor %}
+                    </ul>
+                </section>
+            </div>
+        </article>
+    </section>
+
+    <section class="fw-live-bottom" aria-label="Electrical trends and recent events">
+        <article class="fw-live-panel fw-phase-panel fw-combined-phase" aria-labelledby="fw-phase-heading">
+            <div class="fw-panel-heading fw-combined-heading">
+                <div>
+                    <h2 id="fw-phase-heading">Three-Phase Monitoring</h2>
+                    <p>Hover over the trend to inspect a reading. The waveform is reconstructed from RMS values, not directly sampled.</p>
+                </div>
+                <div class="fw-combined-controls">
+                    <div class="fw-waveform-controls" role="group" aria-label="Waveform measurement"><button type="button" data-live-waveform="voltage" class="is-active" aria-pressed="true">Voltage</button><button type="button" data-live-waveform="current" aria-pressed="false">Current</button></div>
+                    <div class="fw-chart-ranges" role="group" aria-label="Trend time range"><button type="button" data-chart-range="1">1m</button><button type="button" class="is-active" data-chart-range="5" aria-pressed="true">5m</button><button type="button" data-chart-range="60">1h</button></div>
+                </div>
+            </div>
+            <div class="fw-phase-chips fw-measurement-row" aria-label="Phase readings and current electrical summary">
+                <article class="fw-phase-chip-card"><span class="fw-phase-chip-label is-r"><i></i>Phase R</span><strong><span id="fw-voltage-r" aria-label="Voltage (R)">{% if latest_reading %}{{ latest_reading.phase_r_voltage|floatformat:1 }}{% else %}—{% endif %}</span> V</strong><small><span id="fw-current-r" aria-label="Current (R)">{% if latest_reading %}{{ latest_reading.phase_r_current|floatformat:3 }}{% else %}—{% endif %}</span> A · <span id="fw-power-r">—</span> W</small></article>
+                <article class="fw-phase-chip-card"><span class="fw-phase-chip-label is-y"><i></i>Phase Y</span><strong><span id="fw-voltage-y" aria-label="Voltage (Y)">{% if latest_reading %}{{ latest_reading.phase_y_voltage|floatformat:1 }}{% else %}—{% endif %}</span> V</strong><small><span id="fw-current-y" aria-label="Current (Y)">{% if latest_reading %}{{ latest_reading.phase_y_current|floatformat:3 }}{% else %}—{% endif %}</span> A · <span id="fw-power-y">—</span> W</small></article>
+                <article class="fw-phase-chip-card"><span class="fw-phase-chip-label is-b"><i></i>Phase B</span><strong><span id="fw-voltage-b" aria-label="Voltage (B)">{% if latest_reading %}{{ latest_reading.phase_b_voltage|floatformat:1 }}{% else %}—{% endif %}</span> V</strong><small><span id="fw-current-b" aria-label="Current (B)">{% if latest_reading %}{{ latest_reading.phase_b_current|floatformat:3 }}{% else %}—{% endif %}</span> A · <span id="fw-power-b">—</span> W</small></article>
+                <article class="fw-phase-chip-card fw-summary-chip"><i class="bi bi-lightning-charge" aria-hidden="true"></i><span class="fw-summary-chip-label">Active power</span><strong id="fw-kpi-power">{% if latest_reading %}{{ latest_reading.active_power|floatformat:1 }} W{% else %}—{% endif %}</strong></article>
+                <article class="fw-phase-chip-card fw-summary-chip"><i class="bi bi-activity" aria-hidden="true"></i><span class="fw-summary-chip-label">Frequency</span><strong id="fw-kpi-frequency">{% if latest_reading %}{{ latest_reading.frequency|floatformat:2 }} Hz{% else %}—{% endif %}</strong></article>
+                <article class="fw-phase-chip-card fw-summary-chip"><i class="bi bi-battery-charging" aria-hidden="true"></i><span class="fw-summary-chip-label">Energy</span><strong id="fw-kpi-energy">{% if latest_reading %}{{ latest_reading.energy_kwh|floatformat:3 }} kWh{% else %}—{% endif %}</strong></article>
+                <article class="fw-phase-chip-card fw-summary-chip"><i class="bi bi-speedometer2" aria-hidden="true"></i><span class="fw-summary-chip-label">Power factor</span><strong id="fw-kpi-factor">{% if latest_reading %}{{ latest_reading.power_factor|floatformat:2 }}{% else %}—{% endif %}</strong></article>
+            </div>
+            <div class="fw-live-chart-pair">
+                <section class="fw-trend-section" aria-labelledby="fw-trend-heading">
+                    <div class="fw-chart-subheading">
+                        <div>
+                            <h3 id="fw-trend-heading">Recorded Trend</h3>
+                            <p>Voltage and current history</p>
+                        </div>
+                        <button class="fw-jump-latest" type="button" data-jump-latest>Jump to latest</button>
+                    </div>
+                    <div class="fw-trend-reading-label">Values at <time id="fw-trend-timestamp">{% if latest_reading %}{{ latest_reading.timestamp|date:'d M Y, H:i:s' }}{% else %}Unavailable{% endif %}</time></div>
+                    <div class="fw-chart-wrap"><canvas id="fw-live-trend" aria-label="Voltage and current trend chart"></canvas><span id="fw-trend-empty" hidden>No recorded readings in the selected range.</span></div>
+                    <div class="fw-chart-legend"><span class="is-r">Voltage R</span><span class="is-y">Voltage Y</span><span class="is-b">Voltage B</span><span class="is-ir">Current R</span><span class="is-iy">Current Y</span><span class="is-ib">Current B</span></div>
+                </section>
+                <section class="fw-wave-chart-section" aria-labelledby="fw-wave-heading">
+                    <div class="fw-chart-subheading"><div><h3 id="fw-wave-heading">Waveform at that moment</h3><p>One 20 ms cycle, three phases</p></div></div>
+                    <div class="fw-wave-grid">
+                        <div class="fw-waveform-wrap"><canvas id="fw-phase-waveform" role="img" aria-label="Reconstructed three-phase waveform"></canvas><span id="fw-waveform-empty" hidden>No phase measurements available.</span></div>
+                        <div class="fw-wave-legend" aria-label="Waveform phases"><span class="is-r">Phase R</span><span class="is-y">Phase Y</span><span class="is-b">Phase B</span></div>
+                        <aside class="fw-phasor-panel" aria-label="Illustrative phase sequence and voltage unbalance">
+                            <svg viewBox="0 0 160 160" role="img" aria-labelledby="fw-phasor-title fw-phasor-desc">
+                                <title id="fw-phasor-title">Three-phase sequence</title><desc id="fw-phasor-desc">Illustrative R, Y and B phase vectors spaced evenly around a circle.</desc>
+                                <circle cx="80" cy="80" r="52" class="fw-phasor-circle"/>
+                                <path d="M80 80V29" class="fw-phasor-vector is-r"/>
+                                <path d="M80 80L36 105" class="fw-phasor-vector is-y"/>
+                                <path d="M80 80L124 105" class="fw-phasor-vector is-b"/>
+                                <circle cx="80" cy="80" r="4" class="fw-phasor-origin"/>
+                                <text x="80" y="17" text-anchor="middle">R</text><text x="137" y="116" text-anchor="middle">B</text><text x="23" y="116" text-anchor="middle">Y</text>
+                            </svg>
+                            <div class="fw-unbalance-readout"><span>Voltage unbalance</span><strong id="fw-voltage-unbalance">—</strong></div>
+                        </aside>
+                    </div>
+                </section>
+            </div>
+            <div class="fw-combined-footer"><span>Live phase readings</span><span class="fw-phase-freshness" id="fw-phase-freshness">{% if latest_reading and live_device_online %}Current reading{% else %}Stale or unavailable{% endif %}</span></div>
+        </article>
+    </section>
 </div>
-
-<section class="live-bottom-panels" aria-label="System status and event timeline">
-    <article class="live-insight-card live-system-card">
-        <div class="live-insight-header"><div class="live-panel-heading compact"><span class="live-heading-symbol is-green"><i class="bi bi-activity"></i></span><div><h2>System Status</h2><p>Live system information and device status.</p></div></div><span class="live-status-tag {% if not latest_reading or not live_device_online %}is-warning{% elif latest_reading.fault_status %}is-danger{% endif %}" id="system-health-badge">{% if not live_device_online %}Offline{% elif not latest_reading %}Unavailable{% elif latest_reading.fault_status %}Fault{% else %}Normal{% endif %}</span></div>
-        <div class="live-summary-list">
-            <div><span><i class="bi bi-diagram-3"></i>Source</span><strong id="summary-source">{% if latest_reading %}{{ latest_reading.device.name }}{% else %}Unavailable{% endif %}</strong></div>
-            <div><span><i class="bi bi-clock"></i>Last Update</span><strong data-live-updated-at>{% if latest_reading %}{{ latest_reading.timestamp|date:'H:i:s' }}{% else %}--{% endif %}</strong></div>
-            <div><span><i class="bi bi-speedometer2"></i>System Load</span><strong id="summary-load">{% if latest_reading %}{{ latest_reading.system_load|floatformat:1 }}%{% else %}--{% endif %}</strong></div>
-            <div><span><i class="bi bi-lightning-charge"></i>Active Power</span><strong id="summary-power">{% if latest_reading %}{{ latest_reading.active_power|floatformat:1 }} W{% else %}--{% endif %}</strong></div>
-            <div><span><i class="bi bi-exclamation-triangle"></i>Fault Status</span><strong id="summary-fault">{% if latest_reading and latest_reading.fault_status %}{{ latest_reading.fault_type|default:'Detected' }}{% elif latest_reading %}None{% else %}Unavailable{% endif %}</strong></div>
-            <div><span><i class="bi bi-cpu"></i>Device Status</span><strong class="live-inline-status {% if live_device_online %}is-online{% else %}is-offline{% endif %}" id="live-device-state">{% if live_device_online %}Online{% else %}Disconnected{% endif %}</strong></div>
-            <div><span><i class="bi bi-database"></i>Database Status</span><strong class="live-inline-status is-online">Connected</strong></div>
-            <div><span><i class="bi bi-stopwatch"></i>Telemetry Latency</span><strong id="live-telemetry-latency">{% if latest_reading %}--{% else %}Unavailable{% endif %}</strong></div>
-        </div>
-    </article>
-    <article class="live-insight-card live-timeline-card">
-        <div class="live-insight-header"><div class="live-panel-heading compact"><span class="live-heading-symbol"><i class="bi bi-clock-history"></i></span><div><h2>Event Timeline</h2><p>Recent recorded measurements and fault events.</p></div></div><span class="live-mini-label">Newest first</span></div>
-        <ul class="event-timeline" id="timeline-events">
-            {% for event in recent_live_events %}<li class="timeline-row {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}" data-reading-id="{{ event.id }}"><span class="timeline-marker"></span><time class="event-time">{{ event.timestamp|date:'H:i:s' }}<small>{{ event.timestamp|date:'d M Y' }}</small></time><div class="event-content"><strong>{% if event.fault_status %}{{ event.fault_type|default:'Electrical fault' }}{% else %}Normal measurement{% endif %}</strong><small>{% if event.fault_status %}{{ event.fault_location|default:'Fault detected' }}{% if event.fault_distance is not None %} · {{ event.fault_distance|floatformat:2 }} km{% endif %}{% else %}R {{ event.phase_r_voltage|floatformat:1 }} V · Y {{ event.phase_y_voltage|floatformat:1 }} V · B {{ event.phase_b_voltage|floatformat:1 }} V · Load {{ event.system_load|floatformat:1 }}%{% endif %}</small></div><span class="event-pill {% if event.fault_status %}is-fault{% else %}is-normal{% endif %}">{% if event.fault_status %}FAULT{% else %}NORMAL{% endif %}</span></li>{% empty %}<li class="timeline-empty">No recorded telemetry events for this source.</li>{% endfor %}
-        </ul>
-    </article>
-</section>
 {% endblock %}
 
 {% block scripts %}
@@ -83,8 +130,8 @@
         selectedDevice: "{{ selected_device|default_if_none:'' }}",
         latestReading: JSON.parse(document.getElementById('latest-reading-data').textContent || 'null'),
         deviceOnline: {{ live_device_online|yesno:'true,false' }},
-        recentEvents: [{% for event in recent_live_events %}{ id: {{ event.id }}, timestamp: "{{ event.timestamp|date:'c' }}", fault_status: {{ event.fault_status|yesno:'true,false' }}, fault_type: "{{ event.fault_type|escapejs }}", fault_location: "{{ event.fault_location|escapejs }}", fault_distance: {{ event.fault_distance|default_if_none:'null' }}, phase_r_voltage: {{ event.phase_r_voltage }}, phase_y_voltage: {{ event.phase_y_voltage }}, phase_b_voltage: {{ event.phase_b_voltage }}, system_load: {{ event.system_load }} }{% if not forloop.last %},{% endif %}{% endfor %}]
+        recentEvents: [{% for event in recent_live_events %}{ id: {{ event.id }}, timestamp: "{{ event.timestamp|date:'c' }}", fault_status: {{ event.fault_status|yesno:'true,false' }}, fault_type: "{{ event.fault_type|escapejs }}", fault_location: "{{ event.fault_location|escapejs }}", fault_distance: {{ event.fault_distance|default_if_none:'null' }}, phase_r_voltage: {{ event.phase_r_voltage }}, phase_y_voltage: {{ event.phase_y_voltage }}, phase_b_voltage: {{ event.phase_b_voltage }}, phase_r_current: {{ event.phase_r_current }}, phase_y_current: {{ event.phase_y_current }}, phase_b_current: {{ event.phase_b_current }}, system_load: {{ event.system_load }}, active_power: {{ event.active_power }}, energy_kwh: {{ event.energy_kwh }}, frequency: {{ event.frequency }}, power_factor: {{ event.power_factor }}, device_name: "{{ event.device.name|default:event.device.identifier|escapejs }}" }{% if not forloop.last %},{% endif %}{% endfor %}]
     };
 </script>
-<script src="{% static 'monitoring/js/live_monitoring.js' %}"></script>
+<script src="{% static 'monitoring/js/live_monitoring.js' %}?v=20261031-4"></script>
 {% endblock %}

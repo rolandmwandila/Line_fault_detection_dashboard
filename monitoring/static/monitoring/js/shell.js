@@ -28,11 +28,18 @@
         if (refreshBusy || document.hidden) return;
         refreshBusy = true;
         const cycle = {};
-        cycle.dashboard = () => cycle.dashboardPromise ||= fetch(`${window.FaultWatch.config.urls.dashboardApi}?_=${Date.now()}`, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('Dashboard unavailable'); return r.json(); });
+        cycle.dashboard = () => cycle.dashboardPromise ||= (() => {
+            const url = new URL(window.FaultWatch.config.urls.dashboardApi, window.location.href);
+            url.searchParams.set('_', Date.now());
+            const rangeButton = document.querySelector('[data-fault-range] button[aria-pressed="true"]');
+            if (rangeButton) url.searchParams.set('fault_range', rangeButton.dataset.range);
+            return fetch(url, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('Dashboard unavailable'); return r.json(); });
+        })();
         cycle.devices = () => cycle.devicesPromise ||= fetch(window.FaultWatch.config.urls.devicesApi, {cache:'no-store'}).then(r => { if (!r.ok) throw new Error('Device status unavailable'); return r.json(); });
         try { await Promise.allSettled([...refreshers].map(fn => fn(cycle))); }
         finally { refreshBusy = false; }
     }
+    window.FaultWatch.refreshNow = globalRefresh;
     const refreshTimer = setInterval(globalRefresh, 1000);
     document.addEventListener('visibilitychange', globalRefresh);
     window.addEventListener('pagehide', () => { clearInterval(refreshTimer); refreshers.clear(); }, {once:true});
@@ -73,21 +80,58 @@
         // Notification dropdown
         const notifToggle = document.querySelector('[data-notification-toggle]');
         const notifPanel = document.querySelector('[data-notification-panel]');
+        const topbar = notifPanel?.closest('.app-topbar');
+        const liveStaleNotice = document.querySelector('.fw-live-page .fw-live-stale');
+        const positionNotificationPanel = () => {
+            if (!notifToggle || !notifPanel || notifPanel.hidden) return;
+            const anchor = notifToggle.getBoundingClientRect();
+            const viewportPadding = 12;
+            const availableBelow = window.innerHeight - anchor.bottom - viewportPadding;
+            const availableAbove = anchor.top - viewportPadding;
+            const openAbove = availableBelow < 260 && availableAbove > availableBelow;
+            const available = openAbove ? availableAbove : availableBelow;
+            const maxHeight = Math.max(120, Math.min(430, available));
+            const panelWidth = Math.min(420, window.innerWidth - 32);
+            const right = Math.min(
+                Math.max(viewportPadding, window.innerWidth - anchor.right),
+                window.innerWidth - panelWidth - viewportPadding
+            );
+            notifPanel.style.position = 'fixed';
+            notifPanel.style.right = `${right}px`;
+            notifPanel.style.maxHeight = `${maxHeight}px`;
+            notifPanel.style.top = openAbove
+                ? `${Math.max(viewportPadding, anchor.top - maxHeight - 8)}px`
+                : `${Math.min(anchor.bottom + 8, window.innerHeight - maxHeight - viewportPadding)}px`;
+        };
+        const setNotificationOpen = open => {
+            if (!notifPanel || !notifToggle) return;
+            notifPanel.hidden = !open;
+            notifToggle.setAttribute('aria-expanded', String(open));
+            if (topbar) topbar.style.zIndex = open ? '60' : '';
+            if (liveStaleNotice) liveStaleNotice.style.zIndex = open ? '10' : '';
+            if (open) positionNotificationPanel();
+            else {
+                notifPanel.style.position = '';
+                notifPanel.style.right = '';
+                notifPanel.style.maxHeight = '';
+                notifPanel.style.top = '';
+            }
+        };
+        window.addEventListener('resize', positionNotificationPanel);
+        window.addEventListener('scroll', positionNotificationPanel, true);
         notifToggle?.addEventListener('click', (event) => {
             event.stopPropagation();
-            const isHidden = notifPanel.hasAttribute('hidden');
-            if (isHidden) {
-                notifPanel.removeAttribute('hidden');
-                notifToggle.setAttribute('aria-expanded', 'true');
-            } else {
-                notifPanel.setAttribute('hidden', '');
-                notifToggle.setAttribute('aria-expanded', 'false');
-            }
+            setNotificationOpen(Boolean(notifPanel?.hidden));
         });
         document.addEventListener('click', (event) => {
-            if (notifPanel && !notifPanel.hasAttribute('hidden') && !notifPanel.contains(event.target) && event.target !== notifToggle) {
-                notifPanel.setAttribute('hidden', '');
-                notifToggle?.setAttribute('aria-expanded', 'false');
+            if (notifPanel && !notifPanel.hidden && !notifPanel.contains(event.target) && !notifToggle?.contains(event.target)) {
+                setNotificationOpen(false);
+            }
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && notifPanel && !notifPanel.hidden) {
+                setNotificationOpen(false);
+                notifToggle?.focus();
             }
         });
 
@@ -148,6 +192,19 @@
         }
         window.FaultWatch.registerRefresh(refreshOperationalStatus);
 
+        async function refreshFaultNotifications(cycle) {
+            try {
+                const data = await cycle.dashboard();
+                if (!Array.isArray(data.recent_fault_events)) {
+                    throw new Error('Recent fault events are unavailable');
+                }
+                window.FaultWatch.setFaultNotifications(data.recent_fault_events);
+            } catch (error) {
+                console.error('Fault notification refresh failed', error);
+            }
+        }
+        window.FaultWatch.registerRefresh(refreshFaultNotifications);
+
     });
 
     // Shared helper: apply a health level ('healthy' | 'warning' | 'critical')
@@ -169,27 +226,62 @@
     }
     window.FaultWatch.escapeHtml = escapeHtml;
 
-    window.FaultWatch.setNotifications = function (events) {
+    window.FaultWatch.setFaultNotifications = function (incidents) {
         const list = document.querySelector('[data-notification-list]');
         const count = document.querySelector('[data-notification-count]');
+        const title = document.querySelector('[data-notification-title]');
+        const panel = document.querySelector('[data-notification-panel]');
+        const recentFaults = Array.isArray(incidents) ? incidents : [];
+        if (title) title.textContent = 'Recent Fault Events';
+        panel?.classList.add('is-fault-feed');
         if (count) {
-            if (events.length) {
-                count.hidden = false;
-                count.textContent = events.length;
+            count.hidden = !recentFaults.length;
+            count.textContent = String(recentFaults.length);
+        }
+        if (list) {
+            list.replaceChildren();
+            if (!recentFaults.length) {
+                const empty = document.createElement('li');
+                empty.className = 'notification-empty';
+                empty.textContent = 'No fault incidents recorded.';
+                list.append(empty);
             } else {
-                count.hidden = true;
+                recentFaults.forEach(incident => {
+                    if (typeof incident.detail_url !== 'string' || !incident.detail_url.startsWith('/') || incident.detail_url.startsWith('//')) {
+                        console.error('Invalid fault incident detail URL', incident.detail_url);
+                        return;
+                    }
+                    const item = document.createElement('li');
+                    item.className = 'notification-fault-item';
+                    const link = document.createElement('a');
+                    link.className = 'notification-fault-link';
+                    link.href = incident.detail_url;
+                    const summary = document.createElement('span');
+                    summary.className = 'notification-fault-summary';
+                    const faultType = document.createElement('strong');
+                    faultType.textContent = incident.fault_type || 'Fault';
+                    const distributor = document.createElement('small');
+                    distributor.textContent = incident.distributor || 'Unknown distributor';
+                    summary.append(faultType, distributor);
+                    const metadata = document.createElement('span');
+                    metadata.className = 'notification-fault-meta';
+                    const timestamp = new Date(incident.timestamp);
+                    const time = document.createElement('time');
+                    if (Number.isNaN(timestamp.getTime())) {
+                        time.textContent = 'Time unavailable';
+                    } else {
+                        time.dateTime = timestamp.toISOString();
+                        time.textContent = timestamp.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                    }
+                    const state = document.createElement('span');
+                    state.className = `notification-fault-state${incident.active ? ' is-active' : ''}`;
+                    state.textContent = incident.active ? 'Active' : 'Cleared';
+                    metadata.append(time, state);
+                    link.append(summary, metadata);
+                    item.append(link);
+                    list.append(item);
+                });
             }
         }
-        if (!list) return;
-        if (!events.length) {
-            list.innerHTML = '<li class="notification-empty">No recent events.</li>';
-            return;
-        }
-        const faultDetailBase = (window.FaultWatch.config.urls.faultHistory || '/history/').replace(/\/$/, '') + '/';
-        list.innerHTML = events.map(evt => {
-            const content = `<span class="notification-dot"></span><div><p>${escapeHtml(evt.message)}</p><time>${new Date(evt.timestamp).toLocaleTimeString()}</time></div>`;
-            const clickable = evt.level === 'critical' && evt.reading_id;
-            return `<li class="notification-item level-${escapeHtml(evt.level)}">${clickable ? `<a class="notification-link" href="${faultDetailBase + encodeURIComponent(evt.reading_id)}/">${content}</a>` : content}</li>`;
-        }).join('');
     };
 })();

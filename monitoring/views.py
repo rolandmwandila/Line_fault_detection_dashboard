@@ -1,5 +1,9 @@
-from django.db.models import Count
-from django.shortcuts import render
+from datetime import timedelta
+from io import BytesIO
+import math
+
+from django.db.models import Count, Max, Min, Q
+from django.shortcuts import redirect, render
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from rest_framework import generics, response, status
@@ -8,21 +12,25 @@ from rest_framework.views import APIView
 from . import reports, selectors
 from .models import DEVICE_OFFLINE_THRESHOLD_SECONDS, Device, Feeder, FaultIncident, RelayResetCommand, SensorReading
 from .mqtt import publish_reset_command
+from .reports.pdf import build_report, build_report_data
 from .serializers import SensorReadingSerializer
 from django.core.paginator import Paginator
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.urls import reverse
+from django.views.decorators.csrf import csrf_protect
 import socket
 import csv
 import uuid
 import logging
 from django.db.models.functions import TruncDay
 from django.utils import timezone
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_datetime
 from django.conf import settings
+from django.views.decorators.http import require_POST
+
+from .authentication import report_operator_details
 
 logger = logging.getLogger(__name__)
-
-
 
 
 class SensorReadingCreateAPIView(generics.CreateAPIView):
@@ -49,6 +57,15 @@ class DashboardAPIView(APIView):
     """JSON summary used by the dashboard's auto-refresh polling."""
 
     def get(self, request):
+        fault_range = request.query_params.get('fault_range', 'all')
+        range_durations = {
+            '24h': timedelta(hours=24),
+            '7d': timedelta(days=7),
+            '30d': timedelta(days=30),
+        }
+        if fault_range != 'all' and fault_range not in range_durations:
+            return response.Response({'detail': 'Invalid fault range.'}, status=status.HTTP_400_BAD_REQUEST)
+        fault_since = timezone.now() - range_durations[fault_range] if fault_range in range_durations else None
         summary = selectors.dashboard_summary()
         events = selectors.recent_events(limit=8)
         latest = summary['latest_reading']
@@ -57,7 +74,7 @@ class DashboardAPIView(APIView):
         for fault in FaultIncident.objects.filter(active=True):
             key = fault.severity or 'minor'
             severity_breakdown[key] += 1
-        fault_type_breakdown = selectors.fault_type_breakdown()
+        fault_type_breakdown = selectors.fault_type_breakdown(since=fault_since)
         data = {
             'system_health': summary['system_health'],
             'latest': SensorReadingSerializer(latest).data if latest else None,
@@ -78,12 +95,19 @@ class DashboardAPIView(APIView):
             'frequency': latest.frequency if latest else None,
             'latest_timestamp': latest.timestamp.isoformat() if latest else None,
             'load_trend': summary['load_trend'],
+            'distribution_current_trend': [
+                {**point, 'timestamp': point['timestamp'].isoformat()}
+                for point in summary['distribution_current_trend']
+            ],
+            'current_fault_threshold_a': settings.FAULTWATCH_CURRENT_FAULT_THRESHOLD_A,
+            'rated_current_a': settings.FAULTWATCH_RATED_CURRENT_A,
             'frequency_trend': summary['frequency_trend'],
             'voltage_trend': summary['voltage_trend'],
             'current_trend': summary['current_trend'],
             'phase_summary': summary['phase_summary'],
             'no_power': summary['no_power'],
             'energy_trend': summary['energy_trend'],
+            'recent_fault_events': selectors.recent_fault_events(),
             'events': [
                 {
                     'reading_id': e['reading_id'],
@@ -265,6 +289,9 @@ def dashboard(request):
     return render(request, 'monitoring/dashboard.html', {
         **summary,
         'events': events,
+        'recent_fault_events': selectors.recent_fault_events(),
+        'current_fault_threshold_a': settings.FAULTWATCH_CURRENT_FAULT_THRESHOLD_A,
+        'rated_current_a': settings.FAULTWATCH_RATED_CURRENT_A,
         'severity_breakdown': severity_breakdown,
         'fault_type_breakdown': fault_type_breakdown,
         'active_fault_reading': active_fault_readings[0] if active_fault_readings else None,
@@ -293,6 +320,7 @@ def live_monitoring(request):
     )
     live_device = latest_reading.device if latest_reading else (
         Device.objects.filter(pk=device_id).first() if device_id else
+        Device.objects.filter(feeder_id=feeder_id, is_active=True).first() if feeder_id else
         Device.objects.filter(identifier='esp32-01').first()
     )
 
@@ -385,6 +413,330 @@ class NetworkInfoAPIView(APIView):
             'esp32_identifier': 'esp32-01',
             'esp32_online': inventory.get('online', False),
             'last_seen': inventory.get('last_seen').isoformat() if inventory.get('last_seen') else None,
+        })
+
+
+NETWORK_DISTRIBUTORS = (
+    {'id': 'F1', 'name': 'Industrial distributor', 'area': 'Industrial estate', 'length_km': 0.8, 'device_id': 'esp32-01'},
+    {'id': 'F2', 'name': 'Residential distributor', 'area': 'Residential east', 'length_km': None, 'device_id': None},
+    {'id': 'F3', 'name': 'Commercial distributor', 'area': 'Commercial centre', 'length_km': None, 'device_id': None},
+)
+
+
+def _network_distributor_devices():
+    """Resolve the configured network-page distributors to their stored devices."""
+    configured_feeders = {
+        feeder.code: feeder
+        for feeder in Feeder.objects.prefetch_related('devices')
+    }
+    devices = {}
+    for distributor in NETWORK_DISTRIBUTORS:
+        device = None
+        if distributor['device_id']:
+            device = Device.objects.filter(
+                identifier=distributor['device_id'], is_active=True
+            ).first()
+        else:
+            feeder = configured_feeders.get(distributor['id'])
+            if feeder:
+                device = feeder.devices.filter(is_active=True).order_by('identifier').first()
+        devices[distributor['id']] = device
+    return devices
+
+
+def _replay_phases(fault_type):
+    """Return a readable phase label without inventing phase details."""
+    value = (fault_type or '').strip()
+    if value.lower().endswith(' fault'):
+        value = value[:-6].strip()
+    upper_value = value.upper().replace('_', '-')
+    if any(phase in upper_value for phase in ('R-', 'Y-', 'B-')) and '-' in upper_value:
+        return value
+    aliases = {
+        'LG': 'R-G',
+        'LL': 'R-Y',
+        'LLL': 'R-Y-B',
+        'LLLG': 'R-Y-B-G',
+    }
+    return aliases.get(upper_value, value or 'Unknown phases')
+
+
+def _reading_unbalance(reading):
+    voltages = [
+        getattr(reading, f'phase_{phase}_voltage')
+        for phase in ('r', 'y', 'b')
+    ]
+    average = sum(voltages) / len(voltages)
+    if average <= 0:
+        return None
+    return max(abs(value - average) for value in voltages) / average * 100
+
+
+def _serialize_network_reading(reading):
+    if reading is None:
+        return None
+    return {
+        'timestamp': reading.timestamp.isoformat(),
+        'phases': {
+            phase.upper(): {
+                'voltage': getattr(reading, f'phase_{phase}_voltage'),
+                'current': getattr(reading, f'phase_{phase}_current'),
+            }
+            for phase in ('r', 'y', 'b')
+        },
+        'power_factor': reading.power_factor,
+        'fault_status': reading.fault_status,
+        'fault_type': reading.fault_type,
+        'fault_distance_km': reading.fault_distance,
+    }
+
+
+class NetworkReplayAPIView(APIView):
+    """Return stored telemetry and fault incidents for a distributor replay."""
+
+    def get(self, request):
+        distributors = {item['id']: item for item in NETWORK_DISTRIBUTORS}
+        devices = _network_distributor_devices()
+        requested_id = request.query_params.get('distributor')
+        if requested_id and requested_id not in distributors:
+            return response.Response(
+                {'detail': 'Unknown distributor.'}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        device_ids = [device.pk for device in devices.values() if device]
+        latest_incident = None
+        if device_ids:
+            latest_incident = FaultIncident.objects.filter(
+                device_id__in=device_ids
+            ).select_related('device').order_by('-start_timestamp').first()
+
+        if requested_id:
+            distributor_id = requested_id
+        elif latest_incident:
+            distributor_id = next(
+                (key for key, device in devices.items()
+                 if device and device.pk == latest_incident.device_id),
+                NETWORK_DISTRIBUTORS[0]['id'],
+            )
+        else:
+            distributor_id = NETWORK_DISTRIBUTORS[0]['id']
+
+        distributor = distributors[distributor_id]
+        device = devices[distributor_id]
+        feeder_pk = Feeder.objects.filter(code=distributor_id).values_list('pk', flat=True).first()
+        if not device:
+            return response.Response({
+                'has_replay': False,
+                'distributor': {
+                    'id': distributor_id,
+                    'name': distributor['name'],
+                    'area': distributor['area'],
+                    'device': None,
+                    'feeder_pk': feeder_pk,
+                },
+                'device_online': False,
+                'readings': [],
+                'incidents': [],
+                'key_moments': [],
+                'live_reading': None,
+            })
+
+        latest_reading = SensorReading.objects.filter(device=device).order_by('-timestamp').first()
+        current_time = timezone.now()
+        live_reading = (
+            latest_reading
+            if latest_reading and device.is_online
+            and current_time - latest_reading.timestamp
+            <= timedelta(seconds=DEVICE_OFFLINE_THRESHOLD_SECONDS)
+            else None
+        )
+
+        from_value = request.query_params.get('from')
+        to_value = request.query_params.get('to')
+        explicit_range = bool(from_value or to_value)
+        if explicit_range and not (from_value and to_value):
+            return response.Response(
+                {'detail': 'Both from and to timestamps are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        now = timezone.now()
+        if explicit_range:
+            range_start = parse_datetime(from_value)
+            range_end = parse_datetime(to_value)
+            if not range_start or not range_end:
+                return response.Response(
+                    {'detail': 'from and to must be valid ISO-8601 timestamps.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if timezone.is_naive(range_start):
+                range_start = timezone.make_aware(range_start, timezone.get_current_timezone())
+            if timezone.is_naive(range_end):
+                range_end = timezone.make_aware(range_end, timezone.get_current_timezone())
+            if range_start > range_end:
+                return response.Response(
+                    {'detail': 'from must be earlier than or equal to to.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if range_end - range_start > timedelta(days=31):
+                return response.Response(
+                    {'detail': 'Replay windows cannot exceed 31 days.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            selected_incident = latest_incident
+            if selected_incident and selected_incident.device_id != device.pk:
+                selected_incident = FaultIncident.objects.filter(
+                    device=device
+                ).order_by('-start_timestamp').first()
+            if not selected_incident:
+                return response.Response({
+                    'has_replay': False,
+                    'distributor': {
+                        'id': distributor_id,
+                        'name': distributor['name'],
+                        'area': distributor['area'],
+                        'device': device.identifier,
+                        'feeder_pk': feeder_pk,
+                    },
+                    'device_online': device.is_online,
+                    'readings': [],
+                    'incidents': [],
+                    'key_moments': [],
+                    'live_reading': _serialize_network_reading(live_reading),
+                })
+            baseline = SensorReading.objects.filter(
+                device=device,
+                fault_status=False,
+                timestamp__lt=selected_incident.start_timestamp,
+            ).order_by('-timestamp').first()
+            latest_reading = SensorReading.objects.filter(device=device).order_by('-timestamp').first()
+            range_start = baseline.timestamp if baseline else (
+                selected_incident.start_timestamp - timedelta(minutes=5)
+            )
+            range_end = max(
+                selected_incident.last_update_timestamp,
+                latest_reading.timestamp if latest_reading else selected_incident.last_update_timestamp,
+            )
+
+        readings_qs = SensorReading.objects.filter(
+            device=device, timestamp__gte=range_start, timestamp__lte=range_end
+        ).order_by('timestamp', 'pk')
+        if readings_qs.count() > 20000:
+            return response.Response(
+                {'detail': 'Replay window contains too many readings; narrow the time range.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        reading_rows = list(readings_qs)
+        incidents_qs = FaultIncident.objects.filter(
+            device=device,
+            start_timestamp__lte=range_end,
+        ).filter(
+            Q(end_timestamp__gte=range_start)
+            | Q(end_timestamp__isnull=True, last_update_timestamp__gte=range_start)
+        ).order_by('start_timestamp')
+        incident_rows = list(incidents_qs)
+
+        serialized_readings = [_serialize_network_reading(item) for item in reading_rows]
+
+        serialized_incidents = []
+        incident_for_moments = incident_rows[-1] if incident_rows else None
+        for incident in incident_rows:
+            fault_reading = next(
+                (reading for reading in reading_rows
+                 if reading.fault_status
+                 and reading.timestamp >= incident.start_timestamp
+                 and (incident.end_timestamp is None or reading.timestamp <= incident.end_timestamp)),
+                None,
+            )
+            distance = incident.measurements.get('fault_distance')
+            if distance is None and fault_reading:
+                distance = fault_reading.fault_distance
+            try:
+                distance = float(distance) if distance is not None else None
+                if distance is not None and not math.isfinite(distance):
+                    distance = None
+            except (TypeError, ValueError):
+                distance = None
+            verified = device.is_online
+            serialized_incidents.append({
+                'id': str(incident.incident_id),
+                'start': incident.start_timestamp.isoformat(),
+                'end': incident.end_timestamp.isoformat() if incident.end_timestamp else None,
+                'phases': _replay_phases(incident.fault_type),
+                'distance_km': distance,
+                'fault_type': incident.fault_type or 'Fault',
+                'status': 'unverified' if not verified else ('active' if incident.active else 'cleared'),
+                'verified': verified,
+            })
+
+        key_moments = []
+        if reading_rows and incident_for_moments:
+            def index_for(timestamp):
+                return min(
+                    range(len(reading_rows)),
+                    key=lambda index: abs((reading_rows[index].timestamp - timestamp).total_seconds()),
+                )
+
+            normal_readings = [
+                (index, reading) for index, reading in enumerate(reading_rows)
+                if not reading.fault_status and reading.timestamp < incident_for_moments.start_timestamp
+            ]
+            if normal_readings:
+                index, reading = normal_readings[-1]
+                key_moments.append({
+                    'key': 'baseline', 'label': 'Baseline',
+                    'timestamp': reading.timestamp.isoformat(), 'index': index,
+                })
+
+            start_index = index_for(incident_for_moments.start_timestamp)
+            key_moments.append({
+                'key': 'fault_start', 'label': 'Fault start',
+                'timestamp': reading_rows[start_index].timestamp.isoformat(), 'index': start_index,
+            })
+            fault_readings = [
+                (index, reading) for index, reading in enumerate(reading_rows)
+                if reading.fault_status
+                and reading.timestamp >= incident_for_moments.start_timestamp
+                and (incident_for_moments.end_timestamp is None
+                     or reading.timestamp <= incident_for_moments.end_timestamp)
+            ]
+            if fault_readings:
+                peak_index, peak_reading = max(
+                    fault_readings,
+                    key=lambda entry: _reading_unbalance(entry[1]) or 0,
+                )
+                key_moments.append({
+                    'key': 'fault_peak', 'label': 'Fault peak',
+                    'timestamp': peak_reading.timestamp.isoformat(), 'index': peak_index,
+                })
+            last_index = len(reading_rows) - 1
+            key_moments.append({
+                'key': 'last_data', 'label': 'Last data',
+                'timestamp': reading_rows[last_index].timestamp.isoformat(), 'index': last_index,
+            })
+            key_moments.append({
+                'key': 'now', 'label': 'Now',
+                'timestamp': now.isoformat(), 'index': len(reading_rows),
+            })
+
+        return response.Response({
+            'has_replay': bool(incident_rows and reading_rows),
+            'distributor': {
+                'id': distributor_id,
+                'name': distributor['name'],
+                'area': distributor['area'],
+                'device': device.identifier,
+                'distance_km': distributor['length_km'],
+                'feeder_pk': feeder_pk,
+            },
+            'device_online': device.is_online,
+            'from': range_start.isoformat(),
+            'to': range_end.isoformat(),
+            'readings': serialized_readings,
+            'incidents': serialized_incidents,
+            'key_moments': key_moments,
+            'live_reading': _serialize_network_reading(live_reading),
         })
 
 
@@ -663,9 +1015,13 @@ def distribution_network(request):
     # Only F1 has a configured route and distance; other measurements and
     # route lengths must come from the application database before display.
     feeders = [
-        {'id': 'F1', 'name': 'Industrial distributor', 'endpoint_name': 'Industrial estate', 'length_km': 0.8},
-        {'id': 'F2', 'name': 'Residential distributor', 'endpoint_name': 'Residential east', 'length_km': None},
-        {'id': 'F3', 'name': 'Commercial distributor', 'endpoint_name': 'Commercial centre', 'length_km': None},
+        {
+            'id': distributor['id'],
+            'name': distributor['name'],
+            'endpoint_name': distributor['area'],
+            'length_km': distributor['length_km'],
+        }
+        for distributor in NETWORK_DISTRIBUTORS
     ]
     selected_id = request.GET.get('feeder') or ''
     if selected_id not in {feeder['id'] for feeder in feeders}:
@@ -723,34 +1079,33 @@ def distribution_network(request):
                 phase.upper(): {
                     'voltage': getattr(reading, f'phase_{phase}_voltage') if fresh else None,
                     'current': getattr(reading, f'phase_{phase}_current') if fresh else None,
+                    'power': (
+                        getattr(reading, f'phase_{phase}_voltage')
+                        * getattr(reading, f'phase_{phase}_current')
+                        * reading.power_factor
+                        if fresh and reading.power_factor is not None else None
+                    ),
                 } for phase in phase_names
             },
             'feeder_record': configured,
         })
+        measured_voltages = [
+            values['voltage'] for values in feeder['phase_values'].values()
+            if values['voltage'] is not None
+        ]
+        average_voltage = sum(measured_voltages) / len(measured_voltages) if measured_voltages else None
+        feeder['voltage_unbalance_pct'] = (
+            max(abs(voltage - average_voltage) for voltage in measured_voltages)
+            / average_voltage * 100
+            if average_voltage else None
+        )
 
     selected_feeder = next((feeder for feeder in feeders if feeder['id'] == selected_id), None)
     if selected_feeder is None:
         selected_feeder = feeders[0]
 
-    recent_faults = []
-    for incident in FaultIncident.objects.select_related('device', 'device__feeder')[:8]:
-        if incident.device.identifier == 'esp32-01':
-            distributor = 'F1'
-        elif incident.device.feeder_id:
-            distributor = incident.device.feeder.code
-        else:
-            distributor = incident.device.identifier
-        recent_faults.append({
-            'id': incident.pk,
-            'timestamp': incident.start_timestamp,
-            'device_name': incident.device.name or incident.device.identifier,
-            'device_identifier': incident.device.identifier,
-            'distributor': distributor,
-            'fault_type': incident.fault_type or 'Fault',
-            'status': 'Active' if incident.active else 'Cleared',
-        })
-
-    active_distributors = sum(1 for feeder in feeders if feeder['status'] in ('ok', 'fault', 'warning'))
+    energized_routes = sum(1 for feeder in feeders if feeder['status'] in ('ok', 'fault'))
+    unavailable_routes = sum(1 for feeder in feeders if feeder['status'] in ('offline', 'unavailable'))
     esp32_devices = Device.objects.filter(identifier__icontains='esp32', is_active=True)
     online_devices = sum(1 for device in esp32_devices if device.is_online)
     total_route_length = None  # The configured F2/F3 route lengths are not available.
@@ -784,13 +1139,17 @@ def distribution_network(request):
     context = {
         'substation': substation, 'feeders': feeders,
         'selected_feeder': selected_feeder, 'all_distributors': not selected_id,
-        'selected_details': details, 'recent_faults': recent_faults,
+        'selected_details': details,
         'feeders_geojson': geo_data,
         'GOOGLE_MAPS_API_KEY': settings.GOOGLE_MAPS_API_KEY,
         'network_kpis': {
-            'total_feeders': len(feeders), 'online_feeders': active_distributors,
+            'total_feeders': len(feeders), 'online_feeders': energized_routes,
+            'energized_routes': energized_routes, 'unavailable_routes': unavailable_routes,
+            'reporting_routes': sum(1 for feeder in feeders if feeder['device_online']),
+            'offline_routes': sum(1 for feeder in feeders if feeder['status'] == 'offline'),
+            'unassigned_routes': sum(1 for feeder in feeders if not feeder['device']),
             'total_length_km': total_route_length, 'sections_monitored': None,
-            'active_faults': FaultIncident.objects.filter(active=True).count(), 'devices_online': online_devices,
+            'active_faults': sum(1 for feeder in feeders if feeder['status'] == 'fault'), 'devices_online': online_devices,
             'devices_total': esp32_devices.count(),
         },
         'industrial_sensor_online': selectors.device_inventory()['online'],
@@ -848,6 +1207,26 @@ def fault_history(request):
 
     # Summary cards
     total_events = qs.count()
+    scope_bounds = qs.aggregate(
+        first=Min('start_timestamp'),
+        last=Max('start_timestamp'),
+    )
+    scope_start = request.GET.get('start_date') or (
+        timezone.localtime(scope_bounds['first']).date().isoformat()
+        if scope_bounds['first'] else 'No matching dates'
+    )
+    scope_end = request.GET.get('end_date') or (
+        timezone.localtime(scope_bounds['last']).date().isoformat()
+        if scope_bounds['last'] else 'No matching dates'
+    )
+    if scope_start != 'No matching dates' and scope_end == 'No matching dates':
+        scope_end = scope_start
+    elif scope_end != 'No matching dates' and scope_start == 'No matching dates':
+        scope_start = scope_end
+    report_scope = f'{scope_start} to {scope_end} · {total_events:,} matching record(s)'
+    today = timezone.localdate().isoformat()
+    report_start_date = scope_start if parse_date(scope_start) else today
+    report_end_date = scope_end if parse_date(scope_end) else today
     current_fault_ids = list(qs.filter(active=True).values_list('pk', flat=True))
     active_faults = qs.filter(active=True).count()
     cleared_faults = total_events - active_faults
@@ -879,6 +1258,7 @@ def fault_history(request):
     page_numbers = range(max(1, page_obj.number - 2), min(page_obj.paginator.num_pages, page_obj.number + 2) + 1)
     fault_types = (FaultIncident.objects.exclude(fault_type='').values_list('fault_type', flat=True).distinct().order_by('fault_type'))
 
+    report_operator_name, report_worker_id = report_operator_details(request.user)
     return render(request, 'monitoring/fault_history.html', {
         'page_obj': page_obj,
         'total_events': total_events,
@@ -900,6 +1280,11 @@ def fault_history(request):
         'page_qs': page_qs,
         'page_numbers': page_numbers,
         'current_sort': current_sort,
+        'report_scope': report_scope,
+        'report_start_date': report_start_date,
+        'report_end_date': report_end_date,
+        'report_operator_name': report_operator_name,
+        'report_worker_id': report_worker_id,
     })
 
 
@@ -970,25 +1355,7 @@ def export_faults_csv(request):
 
 
 def reports_view(request):
-    report_type = request.GET.get('report_type', 'daily')
-    start_date, end_date, start_dt, end_dt, resolved_type = selectors.report_period_bounds(
-        report_type, request.GET.get('start_date'), request.GET.get('end_date')
-    )
-    summary = selectors.report_summary(start_dt, end_dt)
-    recommendations = selectors.report_recommendations(summary)
-
-    export_params = f'report_type={resolved_type}&start_date={start_date.isoformat()}&end_date={end_date.isoformat()}'
-
-    return render(request, 'monitoring/reports.html', {
-        'report_type': resolved_type,
-        'start_date': start_date,
-        'end_date': end_date,
-        'period_label': _period_label(resolved_type, start_date, end_date),
-        'summary': summary,
-        'recommendations': recommendations,
-        'export_params': export_params,
-        'generated_at': timezone.localtime().strftime('%d %b %Y, %H:%M'),
-    })
+    return redirect('monitoring:fault_history')
 
 
 def _period_label(report_type, start_date, end_date):
@@ -998,13 +1365,13 @@ def _period_label(report_type, start_date, end_date):
     return f'{label}: {start_date:%d %b %Y} - {end_date:%d %b %Y}'
 
 
-def _report_context(request):
+def _report_context(request, params=None):
     """Shared context builder for both export endpoints, so the PDF and CSV
-    for the same filters always agree with each other and with the preview
-    on the reports page."""
-    report_type = request.GET.get('report_type', 'daily')
+    for the same filters always agree with each other."""
+    params = params if params is not None else request.GET
+    report_type = params.get('report_type', 'daily')
     start_date, end_date, start_dt, end_dt, resolved_type = selectors.report_period_bounds(
-        report_type, request.GET.get('start_date'), request.GET.get('end_date')
+        report_type, params.get('start_date'), params.get('end_date')
     )
     summary = selectors.report_summary(start_dt, end_dt)
     recommendations = selectors.report_recommendations(summary)
@@ -1056,10 +1423,105 @@ def export_reports_csv(request):
     return response
 
 
+@require_POST
 def export_reports_pdf(request):
-    context, report_type, start_date, end_date = _report_context(request)
+    field_limits = {
+        'fault_causes': 3000,
+        'corrections_made': 3000,
+        'limitations': 3000,
+        'operator_recommendations': 3000,
+        'operator_name': 120,
+        'worker_id': 80,
+        'signature': 120,
+    }
+    operator_details = {}
+    for field, max_length in field_limits.items():
+        value = request.POST.get(field, '').strip()
+        if len(value) > max_length:
+            return HttpResponseBadRequest(f'{field.replace("_", " ").capitalize()} must be {max_length} characters or fewer.')
+        operator_details[field] = value
+    if not all(operator_details[field] for field in ('operator_name', 'worker_id', 'signature')):
+        return HttpResponseBadRequest('Enter the operator name, worker ID, and signature.')
+    context, report_type, start_date, end_date = _report_context(request, request.POST)
+    context['operator_details'] = operator_details
     pdf_bytes = reports.render_fault_report_pdf(context)
     filename = f'faultwatch_report_{report_type}_{start_date.isoformat()}_{end_date.isoformat()}.pdf'
     return HttpResponse(pdf_bytes, content_type='application/pdf', headers={
+        'Content-Disposition': f'attachment; filename="{filename}"'
+    })
+
+
+@require_POST
+@csrf_protect
+def export_fault_history_pdf(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            'error': 'Sign in to generate the PDF report.',
+            'login_url': reverse('login'),
+        }, status=401)
+
+    field_limits = {
+        'fault_causes': 3000,
+        'corrections_made': 3000,
+        'limitations': 3000,
+        'operator_recommendations': 3000,
+        'operator_name': 120,
+        'worker_id': 80,
+        'signature': 120,
+    }
+    values = {
+        field: request.POST.get(field, '').strip()
+        for field in field_limits
+    }
+    errors = {}
+    report_dates = {}
+    for field, label in (('date_from', 'start'), ('date_to', 'end')):
+        raw_date = request.POST.get(field, '').strip()
+        parsed_date = parse_date(raw_date) if raw_date else None
+        if not raw_date:
+            errors[field] = f'Choose a report {label} date.'
+        elif parsed_date is None:
+            errors[field] = f'Enter a valid report {label} date.'
+        else:
+            report_dates[field] = parsed_date
+    if (
+        report_dates.get('date_from')
+        and report_dates.get('date_to')
+        and report_dates['date_to'] < report_dates['date_from']
+    ):
+        errors['date_to'] = 'End date must be the same as or later than start date.'
+
+    for field in ('operator_name', 'worker_id', 'signature'):
+        if not values[field]:
+            errors[field] = 'This field is required.'
+    for field, limit in field_limits.items():
+        if len(values[field]) > limit:
+            errors[field] = f'Must be {limit} characters or fewer.'
+    if request.POST.get('confirm_report') not in ('on', 'true', '1'):
+        errors['confirm_report'] = 'Confirm that the report information is accurate.'
+    if errors:
+        return JsonResponse({
+            'error': 'Please correct the highlighted fields.',
+            'errors': errors,
+        }, status=400)
+
+    try:
+        data, start_date, end_date = build_report_data(request.POST)
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+
+    notes = {
+        'operator': values['operator_name'],
+        'worker_id': values['worker_id'],
+        'signature': values['signature'],
+        'causes': values['fault_causes'],
+        'corrections': values['corrections_made'],
+        'limitations': values['limitations'],
+        'recommendations': values['operator_recommendations'],
+    }
+    output = BytesIO()
+    build_report(output, data, notes)
+    filename = f'faultwatch_report_{start_date.isoformat()}_{end_date.isoformat()}.pdf'
+    return HttpResponse(output.getvalue(), content_type='application/pdf', headers={
         'Content-Disposition': f'attachment; filename="{filename}"'
     })

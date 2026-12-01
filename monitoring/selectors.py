@@ -6,8 +6,8 @@ the main source of duplication in the original implementation.
 """
 from datetime import datetime, timedelta
 
-from django.db.models import Avg, Count, Max, Min, Q, Sum
-from django.db.models.functions import TruncDay
+from django.db.models import Avg, CharField, Count, Max, Min, Q, Sum, Value
+from django.db.models.functions import Cast, Replace, TruncDay
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
@@ -128,12 +128,18 @@ def current_fault_readings():
     return current_faults
 
 
-def fault_type_breakdown():
+def fault_type_breakdown(since=None):
     """Count fault incidents, never repeated telemetry samples."""
     breakdown = {'lg': 0, 'll': 0, 'lll': 0, 'lllg': 0}
-    for fault_type in FaultIncident.objects.values_list('fault_type', flat=True):
+    incidents = FaultIncident.objects.all()
+    if since is not None:
+        incidents = incidents.filter(start_timestamp__gte=since)
+    for fault_type in incidents.values_list('fault_type', flat=True):
         normalized = (fault_type or '').strip().lower()
-        if 'lllg' in normalized:
+        is_three_phase_ground = (
+            'three-phase' in normalized and 'ground' in normalized
+        ) or ('three phase' in normalized and 'ground' in normalized)
+        if 'lllg' in normalized or is_three_phase_ground:
             breakdown['lllg'] += 1
         elif normalized == 'lll' or 'three-phase' in normalized or 'three phase' in normalized:
             breakdown['lll'] += 1
@@ -151,6 +157,16 @@ def dashboard_summary():
     last_24h = now - timedelta(hours=24)
 
     latest_reading = SensorReading.objects.select_related('device').order_by('-timestamp').first()
+    current_series = []
+    if latest_reading:
+        current_series = list(
+            SensorReading.objects.filter(
+                device_id=latest_reading.device_id,
+                timestamp__gte=now - timedelta(minutes=15),
+            ).order_by('timestamp', 'id').values(
+                'id', 'timestamp', 'phase_r_current', 'phase_y_current', 'phase_b_current', 'fault_status'
+            )
+        )
 
     active_fault_readings = current_fault_readings()
     active_faults = FaultIncident.objects.filter(active=True).count()
@@ -199,6 +215,7 @@ def dashboard_summary():
 
     return {
         'latest_reading': latest_reading,
+        'distribution_current_trend': current_series,
         'system_health': health,
         'active_faults': active_faults,
         'faults_today': faults_today,
@@ -379,16 +396,53 @@ def fault_queryset(params):
 
     search = params.get('search')
     if search:
-        qs = qs.filter(
-            Q(fault_type__icontains=search)
-            | Q(fault_location__icontains=search)
-            | Q(cause__icontains=search)
-            | Q(root_cause__icontains=search)
-            | Q(device__name__icontains=search)
-            | Q(device__identifier__icontains=search)
-            | Q(device__feeder__code__icontains=search)
-            | Q(device__feeder__name__icontains=search)
-        )
+        search_field = params.get('search_field', 'all')
+        search_fields = {
+            'fault_type': Q(fault_type__icontains=search),
+            'cause': Q(cause__icontains=search) | Q(root_cause__icontains=search),
+            'source': (
+                Q(device__name__icontains=search)
+                | Q(device__identifier__icontains=search)
+                | Q(device__feeder__code__icontains=search)
+                | Q(device__feeder__name__icontains=search)
+            ),
+            'location': Q(fault_location__icontains=search),
+            'severity': Q(severity__icontains=search),
+        }
+        if search_field == 'fault_id':
+            fault_id_search = search.upper().removeprefix('FLT-').replace('-', '')
+            if fault_id_search:
+                qs = qs.annotate(
+                    _fault_id_search=Replace(
+                        Cast('incident_id', CharField()),
+                        Value('-'),
+                        Value(''),
+                    )
+                ).filter(_fault_id_search__icontains=fault_id_search)
+            else:
+                qs = qs.none()
+        elif search_field == 'status':
+            normalized_status = search.strip().lower()
+            if normalized_status == 'active':
+                qs = qs.filter(active=True)
+            elif normalized_status in {'cleared', 'normal', 'inactive'}:
+                qs = qs.filter(active=False)
+            else:
+                qs = qs.none()
+        elif search_field in search_fields:
+            qs = qs.filter(search_fields[search_field])
+        else:
+            qs = qs.filter(
+                Q(fault_type__icontains=search)
+                | Q(fault_location__icontains=search)
+                | Q(cause__icontains=search)
+                | Q(root_cause__icontains=search)
+                | Q(device__name__icontains=search)
+                | Q(device__identifier__icontains=search)
+                | Q(device__feeder__code__icontains=search)
+                | Q(device__feeder__name__icontains=search)
+                | Q(severity__icontains=search)
+            )
 
     sort = FAULT_SORT_FIELDS.get(params.get('sort'), '-start_timestamp')
     qs = qs.order_by(sort)
@@ -432,7 +486,7 @@ def fault_detail_context(pk):
     )
     after = (
         SensorReading.objects.filter(device=device, timestamp__gt=fault.timestamp, fault_status=False)
-        .order_by('start_timestamp')
+        .order_by('timestamp')
         .first()
     )
 
@@ -608,3 +662,17 @@ def raw_readings_for_period(start_dt, end_dt, limit=5000):
         .select_related('device')
         .order_by('timestamp')[:limit]
     )
+
+
+def recent_fault_events(limit=3):
+    """Latest incident lifecycles, without repeating each fault telemetry sample."""
+    from django.urls import reverse
+
+    incidents = FaultIncident.objects.select_related('device', 'device__feeder').order_by('-start_timestamp', '-pk')[:limit]
+    return [{
+        'fault_type': incident.fault_type or 'Fault',
+        'distributor': incident.device.feeder.name if incident.device.feeder else (incident.device.location or incident.device.name),
+        'timestamp': incident.start_timestamp,
+        'active': incident.active,
+        'detail_url': reverse('monitoring:fault_detail', args=[incident.pk]),
+    } for incident in incidents]

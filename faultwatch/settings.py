@@ -12,9 +12,26 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path
 import os
+import math
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Optional line rating in amperes. Unset for prototypes without a known
+# continuous rating; the dashboard then reports measured current only.
+_rated_current_a = os.environ.get('FAULTWATCH_RATED_CURRENT_A', '').strip()
+_rated_current_value = float(_rated_current_a) if _rated_current_a else None
+FAULTWATCH_RATED_CURRENT_A = (
+    _rated_current_value if _rated_current_value and math.isfinite(_rated_current_value)
+    and _rated_current_value > 0 else None
+)
+# The ESP32 firmware uses 90 mA and sends telemetry in amperes. Keep this
+# chart reference aligned with the firmware; it does not affect protection.
+_current_fault_threshold_a = float(os.environ.get('FAULTWATCH_CURRENT_FAULT_THRESHOLD_A', '0.09'))
+FAULTWATCH_CURRENT_FAULT_THRESHOLD_A = (
+    _current_fault_threshold_a if math.isfinite(_current_fault_threshold_a)
+    and _current_fault_threshold_a > 0 else None
+)
 
 
 # Quick-start development settings - unsuitable for production
@@ -59,6 +76,8 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'faultwatch.urls'
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'monitoring:fault_history'
 
 TEMPLATES = [
     {
@@ -121,7 +140,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'Africa/Blantyre')
 
 USE_I18N = True
 

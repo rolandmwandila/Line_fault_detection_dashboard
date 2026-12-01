@@ -11,9 +11,6 @@ document.addEventListener('DOMContentLoaded', () => {
         loadTrend: [], frequencyTrend: [], voltageTrend: [], energyTrend: [],
         severityBreakdown: { critical: 0, major: 0, minor: 0 },
     };
-    let waveformChart = null;
-    let loadTrendDashboardChart = null;
-    window.FaultWatch.waveformChart = null;
 
     const resetPanel = document.querySelector('[data-reset-panel]');
     const resetButton = document.querySelector('[data-reset-relay]');
@@ -284,7 +281,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 if (window.FaultWatch.setHealthBadge) window.FaultWatch.setHealthBadge(data.system_health);
-                if (window.FaultWatch.setNotifications) window.FaultWatch.setNotifications(data.events.filter(e => e.level === 'critical'));
                 renderTopologyStatus(data);
 
                 // Three-phase summary is sourced from the latest ESP32 reading.
@@ -296,7 +292,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             if (el && Number.isFinite(Number(values[metric]))) el.textContent = Number(values[metric]).toFixed(digits);
                         };
                         setPhase('voltage', 1);
-                        setPhase('current', 1);
+                        setPhase('current', 3);
                         setPhase('power', 2);
                         const loadEl = document.querySelector(`[data-phase="${phase}-load"]`);
                         if (loadEl) loadEl.textContent = '--';
@@ -304,29 +300,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const faultTotal = Object.values(data.fault_type_breakdown || {}).reduce((sum, value) => sum + Number(value || 0), 0);
-                ['lg', 'll', 'lll'].forEach(type => {
+                ['lg', 'll', 'lll', 'lllg'].forEach(type => {
                     const count = Number((data.fault_type_breakdown || {})[type] || 0);
                     const percent = document.querySelector(`[data-fault-pct="${type}"]`);
                     if (percent) percent.textContent = faultTotal ? `${(count * 100 / faultTotal).toFixed(1)}%` : '0%';
                 });
 
-                const phaseTrend = data.voltage_trend;
-                waveformChart = window.FaultWatch.waveformChart;
-                if (waveformChart && phaseTrend) {
-                    const phases = ['r', 'y', 'b'];
-                    const currentMode = window.FaultWatch.waveformMode === 'current';
-                    const trend = currentMode ? data.current_trend : phaseTrend;
-                    phases.forEach((phase, index) => {
-                        const values = Array.isArray(trend[phase]) ? trend[phase] : [];
-                        const rms = values.length ? Number(values[values.length - 1]) : null;
-                        if (Number.isFinite(rms)) waveformChart.data.datasets[index].data = Array.from({ length: 73 }, (_, point) => rms * Math.sqrt(2) * Math.sin((point * 5 + [0, 120, 240][index]) * Math.PI / 180) / (currentMode ? 1000 : 1));
-                    });
-                    waveformChart.update('none');
-                }
-                if (loadTrendDashboardChart && Array.isArray(data.load_trend)) {
-                    loadTrendDashboardChart.data.labels = data.load_trend.map((_, index) => index + 1);
-                    loadTrendDashboardChart.data.datasets[0].data = data.load_trend;
-                    loadTrendDashboardChart.update('none');
+                if (window.FaultWatch.updateDistributionCurrentTrend) {
+                    window.FaultWatch.updateDistributionCurrentTrend(data);
                 }
                 if (window.FaultWatch.initDashboardSatelliteMap) window.FaultWatch.refreshDashboardMap?.(data.latest);
 
@@ -348,11 +329,44 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (window.FaultWatch.updateFaultTypeChart) {
                         window.FaultWatch.updateFaultTypeChart(data.fault_type_breakdown);
                     }
+                    const rangeStatus = document.querySelector('[data-fault-range-status]');
+                    if (rangeStatus) rangeStatus.textContent = 'Fault distribution updated.';
                 }
 
                 renderEvents(data.events);
+                const phaseTime = document.querySelector('[data-phase-timestamp]');
+                if (phaseTime) {
+                    phaseTime.textContent = data.latest?.timestamp ? new Date(data.latest.timestamp).toLocaleString() : 'Unavailable';
+                    if (data.latest?.timestamp) phaseTime.dateTime = data.latest.timestamp;
+                    else phaseTime.removeAttribute('datetime');
+                }
             }
-        } catch (err) { console.error('Dashboard refresh failed', err); }
+        } catch (err) {
+            console.error('Dashboard refresh failed', err);
+            const rangeStatus = document.querySelector('[data-fault-range-status]');
+            if (rangeStatus) rangeStatus.textContent = 'Fault distribution could not be updated.';
+        }
+    }
+    const rangeControl = document.querySelector('[data-fault-range]');
+    if (rangeControl) {
+        const rangeLabels = {
+            '24h': 'Last 24 hours',
+            '7d': 'Last 7 days',
+            '30d': 'Last 30 days',
+            all: 'All recorded faults',
+        };
+        rangeControl.addEventListener('click', event => {
+            const button = event.target.closest('button[data-range]');
+            if (!button || button.getAttribute('aria-pressed') === 'true') return;
+            rangeControl.querySelectorAll('button[data-range]').forEach(item => {
+                item.setAttribute('aria-pressed', String(item === button));
+            });
+            const label = document.querySelector('[data-fault-range-label]');
+            if (label) label.textContent = rangeLabels[button.dataset.range];
+            const rangeStatus = document.querySelector('[data-fault-range-status]');
+            if (rangeStatus) rangeStatus.textContent = `Loading ${rangeLabels[button.dataset.range].toLowerCase()}…`;
+            window.FaultWatch.refreshNow();
+        });
     }
     window.FaultWatch.registerRefresh(refresh);
 });

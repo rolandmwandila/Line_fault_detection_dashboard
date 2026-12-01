@@ -1,7 +1,0 @@
-Django>=4.2
-channels
-djangorestframework
-reportlab
-psycopg2-binary
-pyserial
-paho-mqtt

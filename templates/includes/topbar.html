@@ -10,23 +10,25 @@
         <div class="topbar-clock" data-live-clock><strong>{{ current_time }}</strong><span>{{ current_date }}</span></div>
 
         <div class="notification-wrap">
-            <button class="header-icon-button" type="button" data-notification-toggle aria-haspopup="true" aria-expanded="false" aria-label="Notifications">
+            <button class="header-icon-button" type="button" data-notification-toggle aria-haspopup="true" aria-controls="app-notification-panel" aria-expanded="false" aria-label="Notifications">
                 <i class="bi bi-bell"></i>
-                <b data-notification-count{% if not global_notifications %} hidden{% endif %}>{{ global_notifications|length }}</b>
+                <b data-notification-count{% if not recent_fault_events %} hidden{% endif %}>{{ recent_fault_events|length }}</b>
             </button>
-            <div class="notification-panel" data-notification-panel hidden>
-                <div class="notification-panel-header">Recent events</div>
+            <div class="notification-panel is-fault-feed" id="app-notification-panel" data-notification-panel hidden>
+                <div class="notification-panel-header" data-notification-title>Recent Fault Events</div>
                 <ul class="notification-list" data-notification-list>
-                    {% for note in global_notifications %}
-                        <li class="notification-item level-{{ note.level }}">
-                            {% if note.level == 'critical' %}<a class="notification-link" href="{% url 'monitoring:fault_detail' note.reading_id %}">{% endif %}
-                            <span class="notification-dot"></span><div><p>{{ note.message }}</p><time>{{ note.timestamp|date:'H:i:s' }}</time></div>
-                            {% if note.level == 'critical' %}</a>{% endif %}
+                    {% for fault in recent_fault_events %}
+                        <li class="notification-fault-item">
+                            <a class="notification-fault-link" href="{{ fault.detail_url }}">
+                                <span class="notification-fault-summary"><strong>{{ fault.fault_type }}</strong><small>{{ fault.distributor }}</small></span>
+                                <span class="notification-fault-meta"><time datetime="{{ fault.timestamp|date:'c' }}">{{ fault.timestamp|date:'M d, H:i' }}</time><span class="notification-fault-state{% if fault.active %} is-active{% endif %}">{% if fault.active %}Active{% else %}Cleared{% endif %}</span></span>
+                            </a>
                         </li>
                     {% empty %}
-                        <li class="notification-empty">No recent events.</li>
+                        <li class="notification-empty">Waiting for recent incidents…</li>
                     {% endfor %}
                 </ul>
+                <a class="notification-panel-footer" href="{% url 'monitoring:fault_history' %}">View fault history <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
         </div>
 

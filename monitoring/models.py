@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -7,6 +8,25 @@ from django.utils import timezone
 # Telemetry is posted every 30 seconds, so allow a missed post before marking
 # the device offline.
 DEVICE_OFFLINE_THRESHOLD_SECONDS = 75
+
+
+class Worker(models.Model):
+    worker_id = models.CharField(max_length=20, unique=True)
+    first_name = models.CharField(max_length=80)
+    last_name = models.CharField(max_length=80)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='worker_profile',
+    )
+
+    class Meta:
+        ordering = ['worker_id']
+
+    def __str__(self):
+        return f'{self.worker_id} - {self.first_name} {self.last_name}'
 
 
 class Feeder(models.Model):

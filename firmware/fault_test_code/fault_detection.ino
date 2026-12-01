@@ -3,14 +3,30 @@
 #include <WebServer.h>
 #include <PubSubClient.h>
 #include <Preferences.h>
-#include <Wire.h>
-#include <LiquidCrystal_I2C.h>
 #include <math.h>
+#include <HardwareSerial.h>
+const int relayR = 35;
+const int relayY = 37;
+const int relayB = 39;
+const int relayN = 40;
+const int RELAY_ON = HIGH;
+const int RELAY_OFF = LOW;
+HardwareSerial GSM(2);
+const int GSM_RX = 18; // ESP32 RX <- modem TX
+const int GSM_TX = 16; // ESP32 TX -> modem RX
+const char PHONE_NUMBER[] = "+265983202006"; // Change to recipient number
+const unsigned long GSM_BAUD = 115200; // Must match modem's configured baud
+bool gsmReady = false;
+const int FAULT_CONFIRMATION_COUNT = 2;
+int faultConfirmationCount = 0;
+int lastConfirmedFaultType = -1;
+bool protectionTripped = false;
+bool relayRTripped=false, relayYTripped=false, relayBTripped=false, relayNTripped=false;
 
 
 
 const char* DEFAULT_WIFI_SSID = "ZIWRATH";
-const char* DEFAULT_WIFI_PASSWORD = "12125555";
+const char* DEFAULT_WIFI_PASSWORD = "477011988";
 const char* DEFAULT_DASHBOARD_HOST = "192.168.1.151";
 const uint16_t DASHBOARD_PORT = 8000;
 const char* DEVICE_IDENTIFIER = "esp32-01";
@@ -33,9 +49,22 @@ bool dashboardConnected = false;
 unsigned long lastWiFiAttempt = 0;
 unsigned long lastMQTTAttempt = 0;
 const unsigned long WIFI_RETRY_INTERVAL = 10000;
-const unsigned long MQTT_RETRY_INTERVAL = 5000;
+const unsigned long MQTT_RETRY_INTERVAL = 10000;
 const uint16_t MQTT_PORT = 1883;
 const char* MQTT_TOPIC = "faultwatch/esp32-01/telemetry";
+const char* MQTT_COMMAND_TOPIC = "faultwatch/esp32-01/command";
+const char* MQTT_ACK_TOPIC = "faultwatch/esp32-01/ack";
+const unsigned long RESET_SAMPLE_MAX_AGE_MS = 5000;
+
+// These values describe the last complete, pre-command sensor calculation.
+// They are never inferred from zero current after an isolating relay has opened.
+bool lastOvercurrentFaultActive = false;
+unsigned long lastFaultSampleAt = 0;
+String lastResetCommandId = "";
+String lastResetStatus = "";
+String lastResetResultCode = "";
+String lastResetDetail = "";
+String pendingResetId = "";   // reset command waiting for a fresh sensor sample
 
 // Small offline queue. Measurements continue locally while Wi-Fi/MQTT
 // is unavailable. When the connection returns, queued readings are sent first.
@@ -50,16 +79,6 @@ uint8_t offlineQueueCount = 0;
 unsigned long lastWiFiCheck = 0;
 
 const unsigned long WIFI_CHECK_INTERVAL = 5000;
-
-
-// #define SDA_PIN 8
-// #define SCL_PIN 9
-
-#define LCD_ADDRESS 0x27
-
-LiquidCrystal_I2C lcd(LCD_ADDRESS,20,4);
-
-
 // =====================================================
 // CURRENT SENSOR PINS
 // =====================================================
@@ -68,25 +87,19 @@ const int currentPinR = 1;
 const int currentPinY = 2;
 const int currentPinB = 3;
 const int currentPinN = 4;
-
-
 // =====================================================
 // VOLTAGE SENSOR PINS
 // =====================================================
 
-const int voltagePinR = 5;
+const int voltagePinR = 7;
 const int voltagePinY = 6;
-const int voltagePinB = 7;
-
-
+const int voltagePinB = 5;
 // =====================================================
 // ADC CONFIGURATION
 // =====================================================
 
 const float ADC_REF = 3.3;
 const int ADC_MAX = 4095;
-
-
 // =====================================================
 // ACS712 VOLTAGE DIVIDER
 // =====================================================
@@ -97,16 +110,6 @@ const float ACS_R_BOTTOM = 19900.0;
 const float ACS_DIVIDER_GAIN =
     (ACS_R_TOP + ACS_R_BOTTOM) /
     ACS_R_BOTTOM;
-
-
-// =====================================================
-// ACS712-30A
-// =====================================================
-//
-// Sensitivity = 66 mV/A
-//              = 0.066 V/A
-//
-// =====================================================
 
 const float ACS_SENSITIVITY = 0.066;
 const float VCCK25_RATIO = 8.57;
@@ -129,8 +132,6 @@ const float AC_FREQUENCY = 50.0;
 
 const unsigned long CURRENT_MEASUREMENT_TIME_US =
     200000;
-
-
 // =====================================================
 // VOLTAGE RMS MEASUREMENT
 // =====================================================
@@ -156,67 +157,20 @@ float noiseR = 0.0;
 float noiseY = 0.0;
 float noiseB = 0.0;
 float noiseN = 0.0;
-
-
-// =====================================================
-// MINIMUM CURRENT
-// =====================================================
-//
-// 50 mA
-//
-// Internally this is 0.05 A.
-//
-// =====================================================
-
 const float MINIMUM_CURRENT = 0.05;
 
-
-// =====================================================
-// FAULT LOCATION MODEL
-// =====================================================
-//
-// Line layout:
-//   4 lines (R, Y, B, N), each built from 4 x 10 ohm
-//   resistors in series -> 40 ohm per line over the
-//   full 0.8 km feeder.
-//
-//   Each resistor therefore represents 0.2 km, i.e.
-//   50 ohm/km of line resistance.
-//
-// Calibration:
-//   For each fault type we sum the RMS voltage and RMS
-//   current of the faulted phase(s) and take
-//
-//       R_loop = (sum of faulted-phase V) /
-//                (sum of faulted-phase I)
-//
-//   Plotting R_loop against known injected distance
-//   (0.2 / 0.4 / 0.6 / 0.8 km bench tests) gives a
-//   straight line for every fault family:
-//
-//       R_loop = SLOPE * distance_km + INTERCEPT
-//
-//   so distance_km = (R_loop - INTERCEPT) / SLOPE
-//
-//   LG faults return through ground/neutral, which adds
-//   a fixed offset resistance (~24 ohm) on top of the
-//   line resistance climb, so LG gets its own
-//   slope/intercept. LL and LLL faults return through
-//   another line, so their intercept is ~0.
-//
-//   LLG re-uses the LL calibration (same current loop,
-//   ground current is only used for classification) and
-//   LLLG re-uses the LLL calibration for the same reason.
-//
-//   Re-run the 0.2/0.4/0.6/0.8 km bench tests and update
-//   these four constants if the resistors, wiring, or
-//   source impedance change.
-// =====================================================
-
 const float TOTAL_LINE_LENGTH_KM = 0.8;
+//slopes and intercepts for the lines
+const float CAL_LG_SLOPE_OHM_PER_KM = 66.05;   // R-G
+const float CAL_LG_INTERCEPT_OHM = 24.00;      // R-G
 
-const float CAL_LG_SLOPE_OHM_PER_KM = 66.05;
-const float CAL_LG_INTERCEPT_OHM = 24.00;
+const float CAL_LG_Y_SLOPE_OHM_PER_KM = 61.00; // Y-G 
+const float CAL_LG_Y_INTERCEPT_OHM = 3.65;
+
+// fitted from only the 0.2 and 0.4 km B-G tests.
+// B-G has been run at 0.6 and 0.8 km (loop R values are printed on every fault).
+const float CAL_LG_B_SLOPE_OHM_PER_KM = 47.50; // B-G
+const float CAL_LG_B_INTERCEPT_OHM = 16.00;
 
 const float CAL_LL_SLOPE_OHM_PER_KM = 48.93;
 const float CAL_LL_INTERCEPT_OHM = 0.0;
@@ -224,20 +178,16 @@ const float CAL_LL_INTERCEPT_OHM = 0.0;
 const float CAL_LLL_SLOPE_OHM_PER_KM = 47.19;
 const float CAL_LLL_INTERCEPT_OHM = 0.0;
 
-
-// =====================================================
-// CLASSIFICATION THRESHOLDS
-// =====================================================
-//
-// A phase counts as "carrying fault current" above this
-// level. Kept independent from MINIMUM_CURRENT so the
-// two concerns (sensor noise floor vs. fault decision)
-// can be tuned separately.
-// =====================================================
-
 const float FAULT_CURRENT_THRESHOLD_MA = 90.0;
 const float GROUND_CURRENT_THRESHOLD_MA = 50.0;
+const float GROUND_CURRENT_RELEASE_MA = 35.0; // hysteresis: ground flag clears below this
 
+const float GROUND_TO_PHASE_RATIO = 0.30;  // N >= 30% of the faulted-phase current counts as ground return
+const float GROUND_RATIO_MIN_MA = 25.0;    // ...but never below this absolute value
+const float GROUND_PHASE_QUALIFY_RATIO = 0.75; // with ground present, a 2nd phase must carry >= 75% of the strongest
+
+const bool VERBOSE_SERIAL = false; 
+const bool RESET_RECLOSES_RELAYS = true;
 
 // =====================================================
 // FAULT RESULT STRUCTURE
@@ -269,6 +219,10 @@ struct FaultResult
     bool valid;
 };
 
+// Fault result captured at trip time. Reported until the trip latch is reset.
+FaultResult latchedFault;
+bool haveLatchedFault = false;
+
 
 // =====================================================
 // CLASSIFY FAULT + ESTIMATE DISTANCE
@@ -284,11 +238,32 @@ FaultResult classifyAndLocateFault(
     float voltageB)
 {
     FaultResult result;
+    memset(&result, 0, sizeof(result));
 
     result.phaseR = currentR_mA > FAULT_CURRENT_THRESHOLD_MA;
     result.phaseY = currentY_mA > FAULT_CURRENT_THRESHOLD_MA;
     result.phaseB = currentB_mA > FAULT_CURRENT_THRESHOLD_MA;
-    result.ground = currentN_mA > GROUND_CURRENT_THRESHOLD_MA;
+    // Strongest faulted-phase current (0 if no phase is above threshold).
+    float dominantMA = 0.0;
+    if (result.phaseR && currentR_mA > dominantMA) dominantMA = currentR_mA;
+    if (result.phaseY && currentY_mA > dominantMA) dominantMA = currentY_mA;
+    if (result.phaseB && currentB_mA > dominantMA) dominantMA = currentB_mA;
+
+    bool groundByRatio = (dominantMA > 0.0) &&
+                         (currentN_mA >= GROUND_RATIO_MIN_MA) &&
+                         (currentN_mA >= GROUND_TO_PHASE_RATIO * dominantMA);
+    static bool groundActive = false;
+    if (currentN_mA > GROUND_CURRENT_THRESHOLD_MA || groundByRatio) groundActive = true;
+    else if (currentN_mA < GROUND_CURRENT_RELEASE_MA) groundActive = false;
+    result.ground = groundActive;
+
+    if (result.ground && dominantMA > 0.0)
+    {
+        float minMA = GROUND_PHASE_QUALIFY_RATIO * dominantMA;
+        if (result.phaseR && currentR_mA < minMA) result.phaseR = false;
+        if (result.phaseY && currentY_mA < minMA) result.phaseY = false;
+        if (result.phaseB && currentB_mA < minMA) result.phaseB = false;
+    }
 
     result.numPhases =
         (result.phaseR ? 1 : 0) +
@@ -344,8 +319,21 @@ FaultResult classifyAndLocateFault(
     {
         result.type = FAULT_LG;
         strcpy(result.typeName, "LG");
-        slope = CAL_LG_SLOPE_OHM_PER_KM;
-        intercept = CAL_LG_INTERCEPT_OHM;
+        if (result.phaseR)
+        {
+            slope = CAL_LG_SLOPE_OHM_PER_KM;
+            intercept = CAL_LG_INTERCEPT_OHM;
+        }
+        else if (result.phaseY)
+        {
+            slope = CAL_LG_Y_SLOPE_OHM_PER_KM;
+            intercept = CAL_LG_Y_INTERCEPT_OHM;
+        }
+        else
+        {
+            slope = CAL_LG_B_SLOPE_OHM_PER_KM;
+            intercept = CAL_LG_B_INTERCEPT_OHM;
+        }
     }
     else if (result.numPhases == 1 && !result.ground)
     {
@@ -385,7 +373,6 @@ FaultResult classifyAndLocateFault(
         intercept = CAL_LLL_INTERCEPT_OHM;
     }
 
-
     // -------------------------------------------------
     // Phase name string (for LG / LL / LLG)
     // -------------------------------------------------
@@ -415,8 +402,13 @@ FaultResult classifyAndLocateFault(
     {
         strcpy(result.phaseName, "R-Y-B-G");
     }
-
-
+    else if (result.type == FAULT_UNKNOWN)
+    {
+        // Single phase carrying current, no ground return.
+        if (result.phaseR) strcpy(result.phaseName, "R");
+        else if (result.phaseY) strcpy(result.phaseName, "Y");
+        else strcpy(result.phaseName, "B");
+    }
     // -------------------------------------------------
     // Distance from calibrated loop resistance
     // -------------------------------------------------
@@ -477,43 +469,6 @@ void printFaultResult(const FaultResult &f)
     Serial.println("======================================");
 }
 
-
-// =====================================================
-// DISPLAY FAULT RESULT ON LCD
-// =====================================================
-
-void displayFaultResult(const FaultResult &f)
-{
-    lcd.clear();
-    lcd.setCursor(0, 0);
-
-    if (f.type == FAULT_NONE)
-    {
-        lcd.print("STATUS: NORMAL");
-        return;
-    }
-
-    if (f.type == FAULT_UNKNOWN)
-    {
-        lcd.print("CHECK WIRING");
-        return;
-    }
-
-    lcd.print(f.typeName);
-    lcd.print(" ");
-    lcd.print(f.phaseName);
-
-    lcd.setCursor(0, 1);
-    lcd.print("Dist:");
-    lcd.print(f.distanceKm, 2);
-    lcd.print("km");
-}
-
-
-// =====================================================
-// READ ACS712 SENSOR VOLTAGE
-// =====================================================
-
 float readSensorVoltage(int pin)
 {
     long totalADC = 0;
@@ -537,16 +492,6 @@ float readSensorVoltage(int pin)
 
     return sensorVoltage;
 }
-
-
-// =====================================================
-// READ VCCK25 ADC VOLTAGE
-// =====================================================
-//
-// This returns the voltage actually seen by the ESP32
-// ADC before applying the 5:1 VCCK25 ratio.
-//
-// =====================================================
 
 float readVCCK25ADCVoltage(int pin)
 {
@@ -609,31 +554,12 @@ float measureRMSVoltage(int pin)
         return 0.0;
     }
 
-
-    // -------------------------------------------------
-    // Calculate mean voltage
-    //
-    // This represents the DC bias/offset.
-    // -------------------------------------------------
-
     double meanVoltage =
         sum / sampleCount;
-
-
-    // -------------------------------------------------
-    // Calculate mean square
-    // -------------------------------------------------
 
     double meanSquare =
         sumSquare /
         sampleCount;
-
-
-    // -------------------------------------------------
-    // Remove DC component
-    //
-    // Variance = mean(x²) - mean(x)²
-    // -------------------------------------------------
 
     double variance =
         meanSquare -
@@ -644,11 +570,6 @@ float measureRMSVoltage(int pin)
     {
         variance = 0;
     }
-
-
-    // -------------------------------------------------
-    // RMS voltage at ESP32 ADC
-    // -------------------------------------------------
 
     float rmsADCVoltage =
         sqrt(variance);
@@ -904,102 +825,6 @@ float measureRMSCurrent(
 }
 
 
-// =====================================================
-// DISPLAY CURRENT
-// =====================================================
-
-void displayCurrents(
-    float currentR,
-    float currentY,
-    float currentB,
-    float currentN)
-{
-    lcd.clear();
-
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("R:");
-    lcd.print(currentR, 0);
-    lcd.print("mA");
-
-
-    lcd.setCursor(9, 0);
-
-    lcd.print("Y:");
-    lcd.print(currentY, 0);
-    lcd.print("mA");
-
-
-    lcd.setCursor(0, 1);
-
-    lcd.print("B:");
-    lcd.print(currentB, 0);
-    lcd.print("mA");
-
-
-    lcd.setCursor(9, 1);
-
-    lcd.print("N:");
-    lcd.print(currentN, 0);
-    lcd.print("mA");
-}
-
-
-// =====================================================
-// DISPLAY RMS VOLTAGES
-// =====================================================
-
-void displayVoltages(
-    float voltageR,
-    float voltageY,
-    float voltageB)
-{
-    // -------------------------------------------------
-    // R and Y
-    // -------------------------------------------------
-
-    lcd.clear();
-
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("VR:");
-    lcd.print(voltageR, 1);
-    lcd.print("V");
-
-
-    lcd.setCursor(0, 1);
-
-    lcd.print("VY:");
-    lcd.print(voltageY, 1);
-    lcd.print("V");
-
-
-    delay(1500);
-
-
-    // -------------------------------------------------
-    // B
-    // -------------------------------------------------
-
-    lcd.clear();
-
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("VB:");
-    lcd.print(voltageB, 1);
-    lcd.print("V");
-
-
-    delay(1500);
-}
-
-
-// =====================================================
-// CONNECT TO WIFI
-// =====================================================
 
 String htmlEscape(const String& value)
 {
@@ -1091,8 +916,6 @@ body{font-family:Arial,sans-serif;max-width:520px;margin:30px auto;padding:0 18p
     Serial.print("Open: http://"); Serial.println(CONFIG_AP_IP);
     Serial.println("Configure the new Wi-Fi and dashboard PC address.");
 
-    lcd.clear(); lcd.setCursor(0,0); lcd.print("SETUP WIFI");
-    lcd.setCursor(0,1); lcd.print("192.168.4.1");
 }
 
 bool connectWiFi()
@@ -1110,7 +933,6 @@ bool connectWiFi()
     Serial.print("SSID: "); Serial.println(wifiSSID);
     Serial.print("MQTT broker: "); Serial.print(dashboardHost); Serial.print(":"); Serial.println(MQTT_PORT);
 
-    lcd.clear(); lcd.setCursor(0,0); lcd.print("WIFI"); lcd.setCursor(0,1); lcd.print("CONNECTING...");
 
     unsigned long started = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - started < 20000) {
@@ -1123,8 +945,6 @@ bool connectWiFi()
         Serial.println("WIFI: CONNECTED");
         Serial.print("ESP32 IP: "); Serial.println(WiFi.localIP());
         Serial.print("WiFi RSSI: "); Serial.println(WiFi.RSSI());
-        lcd.clear(); lcd.setCursor(0,0); lcd.print("WIFI CONNECTED");
-        lcd.setCursor(0,1); lcd.print(WiFi.localIP());
         lastWiFiAttempt = millis();
         return true;
     }
@@ -1155,6 +975,121 @@ void queueOfflineReading(const String& payload)
     Serial.println("DASHBOARD: offline queue full; oldest reading replaced");
 }
 
+void allRelaysOff();
+
+String relayStateForAcknowledgement()
+{
+    return (relayRTripped || relayYTripped || relayBTripped || relayNTripped) ? "isolated" : "not_isolated";
+}
+
+void publishResetAcknowledgement(const String &commandId, const String &status, const String &resultCode, const String &detail)
+{
+    if (!mqttClient.connected()) return;
+    String payload = "{\"command_id\":\"" + commandId + "\",\"status\":\"" + status +
+        "\",\"result_code\":\"" + resultCode + "\",\"detail\":\"" + detail +
+        "\",\"relay_state\":\"" + relayStateForAcknowledgement() + "\"}";
+    bool ok = mqttClient.publish(MQTT_ACK_TOPIC, payload.c_str(), false);
+    Serial.print("RESET ACK ["); Serial.print(status); Serial.print("/"); Serial.print(resultCode);
+    Serial.println(ok ? "] published" : "] PUBLISH FAILED");
+}
+
+// Whitespace-tolerant extraction of a top-level string field from a small
+// JSON object, e.g. {"command": "reset_relay", "command_id": "abc"}.
+String jsonStringField(const String &body, const char *key)
+{
+    String marker = String("\"") + key + "\"";
+    int k = body.indexOf(marker);
+    if (k < 0) return "";
+    int i = k + marker.length();
+    int n = body.length();
+    while (i < n && (body[i] == ' ' || body[i] == '\t' || body[i] == '\r' || body[i] == '\n')) i++;
+    if (i >= n || body[i] != ':') return "";
+    i++;
+    while (i < n && (body[i] == ' ' || body[i] == '\t' || body[i] == '\r' || body[i] == '\n')) i++;
+    if (i >= n || body[i] != '"') return "";
+    i++;
+    int end = body.indexOf('"', i);
+    if (end < 0) return "";
+    return body.substring(i, end);
+}
+
+void mqttMessageReceived(char *topic, byte *payload, unsigned int length)
+{
+    if (String(topic) != MQTT_COMMAND_TOPIC) return;
+
+    String body;
+    for (unsigned int i = 0; i < length; ++i) body += (char)payload[i];
+    Serial.print("COMMAND RX: ");
+    Serial.println(body);
+
+    String commandId = jsonStringField(body, "command_id");
+    String command = jsonStringField(body, "command");
+    if (commandId.length() == 0 || command != "reset_relay") {
+        Serial.println("COMMAND IGNORED: expected fields command=reset_relay and command_id");
+        return;
+    }
+
+    // MQTT QoS 1 can redeliver. Return the same completed result for an ID
+    // already handled; never clear the latch twice.
+    if (commandId == lastResetCommandId) {
+        publishResetAcknowledgement(commandId, "accepted", "duplicate_command", "Duplicate command acknowledged.");
+        publishResetAcknowledgement(commandId, lastResetStatus, lastResetResultCode, lastResetDetail);
+        return;
+    }
+    if (commandId == pendingResetId) return; // already queued, result will follow
+    if (pendingResetId.length() > 0) {
+        publishResetAcknowledgement(commandId, "rejected", "busy", "Another reset command is still being processed.");
+        return;
+    }
+
+  
+    publishResetAcknowledgement(commandId, "accepted", "command_received", "Reset command received; checking the latest fault sample.");
+    pendingResetId = commandId;
+}
+
+void processPendingReset()
+{
+    if (pendingResetId.length() == 0) return;
+    String commandId = pendingResetId;
+    pendingResetId = "";
+    lastResetCommandId = commandId;
+
+    if (lastFaultSampleAt == 0 || millis() - lastFaultSampleAt > RESET_SAMPLE_MAX_AGE_MS) {
+        lastResetStatus = "rejected";
+        lastResetResultCode = "fault_state_stale";
+        lastResetDetail = "No recent sensor sample is available to evaluate reset safety.";
+        publishResetAcknowledgement(commandId, lastResetStatus, lastResetResultCode, lastResetDetail);
+        return;
+    }
+    if (lastOvercurrentFaultActive) {
+        lastResetStatus = "rejected";
+        lastResetResultCode = "fault_active";
+        lastResetDetail = "An overcurrent fault remains active; relay isolation is retained.";
+        publishResetAcknowledgement(commandId, lastResetStatus, lastResetResultCode, lastResetDetail);
+        return;
+    }
+
+    protectionTripped = false;
+    haveLatchedFault = false;
+    faultConfirmationCount = 0;
+    lastConfirmedFaultType = -1;
+
+    if (RESET_RECLOSES_RELAYS) {
+        allRelaysOff(); // RELAY_OFF = contacts closed / line energized
+        relayRTripped = relayYTripped = relayBTripped = relayNTripped = false;
+        lastResetResultCode = "relays_reclosed";
+        lastResetDetail = "Trip latch cleared and relays re-closed; protection re-armed and will re-trip if the fault persists.";
+        Serial.println("RESET: relays re-closed, protection re-armed");
+    } else {
+        lastResetResultCode = "trip_latch_cleared";
+        lastResetDetail = "Trip latch cleared; existing relay isolation is retained and no relay was energized.";
+        Serial.println("RESET: trip latch cleared (relays kept isolated)");
+    }
+    lastResetStatus = "executed";
+    publishResetAcknowledgement(commandId, lastResetStatus, lastResetResultCode, lastResetDetail);
+}
+
+
 bool connectMQTT()
 {
     if (WiFi.status() != WL_CONNECTED || configPortalActive) {
@@ -1174,6 +1109,8 @@ bool connectMQTT()
 
     mqttClient.setServer(dashboardHost.c_str(), MQTT_PORT);
     mqttClient.setBufferSize(512);
+    mqttClient.setKeepAlive(30);
+    mqttClient.setSocketTimeout(2); // seconds; keeps a dead broker from freezing sampling
 
     String clientId = String(DEVICE_IDENTIFIER) + "-" + String((uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF), HEX);
 
@@ -1194,6 +1131,9 @@ bool connectMQTT()
             "online",
             true
         );
+        mqttClient.subscribe(MQTT_COMMAND_TOPIC, 1);
+        Serial.print("DASHBOARD MQTT COMMAND TOPIC: ");
+        Serial.println(MQTT_COMMAND_TOPIC);
 
         while (offlineQueueCount > 0 && mqttClient.connected()) {
             bool sent = mqttClient.publish(
@@ -1234,9 +1174,7 @@ void sendMQTTPayload(String payload)
 
     bool sent = mqttClient.publish(MQTT_TOPIC, payload.c_str());
 
-    if (sent) {
-        Serial.println("DASHBOARD MQTT SEND: OK");
-    } else {
+    if (!sent) {
         dashboardConnected = false;
         Serial.println("DASHBOARD MQTT SEND: FAILED");
         queueOfflineReading(payload);
@@ -1245,12 +1183,20 @@ void sendMQTTPayload(String payload)
 
 void checkWiFi()
 {
+    static bool wifiWasDown = false;
+    static uint16_t reconnectAttempts = 0;
+
     if (configPortalActive) {
         configServer.handleClient();
         return;
     }
 
     if (WiFi.status() == WL_CONNECTED) {
+        if (wifiWasDown) {
+            wifiWasDown = false;
+            reconnectAttempts = 0;
+            Serial.println("WIFI: reconnected");
+        }
         if (lastWiFiAttempt == 0) {
             lastWiFiAttempt = millis();
         }
@@ -1260,29 +1206,28 @@ void checkWiFi()
         return;
     }
 
+    // MQTT until a reboot. Setup mode is only entered if the initial boot
+    // connection fails. Readings keep being queued offline meanwhile.
+    if (!wifiWasDown) {
+        wifiWasDown = true;
+        lastWiFiAttempt = millis();
+        Serial.println("WIFI: link lost - retrying");
+    }
+
     dashboardConnected = false;
-    mqttClient.disconnect();
+    if (mqttClient.connected()) {
+        mqttClient.disconnect();
+    }
 
     if (millis() - lastWiFiAttempt < WIFI_RETRY_INTERVAL) {
         return;
     }
 
     lastWiFiAttempt = millis();
-
-    Serial.println("WIFI: DISCONNECTED - attempting automatic reconnect");
-    WiFi.disconnect();
-    WiFi.begin(wifiSSID.c_str(), wifiPassword.c_str());
-
-    if (WiFi.status() != WL_CONNECTED) {
-        static uint8_t failedAttempts = 0;
-        failedAttempts++;
-        Serial.print("WIFI: reconnect attempt ");
-        Serial.println(failedAttempts);
-
-        if (failedAttempts >= 3) {
-            startConfigPortal();
-        }
-    }
+    reconnectAttempts++;
+    Serial.print("WIFI: reconnect attempt ");
+    Serial.println(reconnectAttempts);
+    WiFi.reconnect();
 }
 
 // =====================================================
@@ -1322,7 +1267,8 @@ void sendReadingToDashboard(
     payload += "\"fault_status\":" + String(hasFault ? "true" : "false") + ",";
     payload += "\"fault_type\":\"" + String(hasFault ? fault.typeName : "") + "\",";
     payload += "\"fault_distance\":" + String(hasFault ? fault.distanceKm : 0.0, 3) + ",";
-    payload += "\"fault_location\":\"" + String(hasFault ? fault.phaseName : "") + "\"";
+    payload += "\"fault_location\":\"" + String(hasFault ? fault.phaseName : "") + "\",";
+    payload += "\"relay_state\":\"" + relayStateForAcknowledgement() + "\"";
     payload += "}";
 
     if (WiFi.status() != WL_CONNECTED) {
@@ -1336,6 +1282,112 @@ void sendReadingToDashboard(
 // SETUP
 // =====================================================
 
+
+// ---------------- GSM + relay protection ----------------
+void allRelaysOff() {
+  digitalWrite(relayR, RELAY_OFF); digitalWrite(relayY, RELAY_OFF);
+  digitalWrite(relayB, RELAY_OFF); digitalWrite(relayN, RELAY_OFF);
+}
+void setupRelays() {
+  pinMode(relayR, OUTPUT); pinMode(relayY, OUTPUT);
+  pinMode(relayB, OUTPUT); pinMode(relayN, OUTPUT); allRelaysOff();
+}
+bool sendFaultSMS(const FaultResult &f, const String &isolated) {
+  if (!gsmReady) { Serial.println("SMS not sent: GSM not ready"); return false; }
+
+  String msg = "FAULTWATCH ALERT\n";
+  msg += "Fault type: " + String(f.typeName) + "\n";
+  msg += "Affected phases: " + String(f.phaseName) + "\n";
+  msg += "Distance: ";
+  if (f.valid && f.distanceKm >= 0) msg += String(f.distanceKm, 3) + " km \n from Chitawira TX-01";
+  else msg += "Unavailable";
+  msg += "\n";
+  msg += "Lines isolated: " + isolated + "\n";
+  msg += "Protection status: TRIPPED";
+
+  while (GSM.available()) GSM.read();
+  GSM.print("AT+CMGS=\"");
+  GSM.print(PHONE_NUMBER);
+  GSM.println("\"");
+
+  unsigned long start = millis();
+  bool prompt = false;
+  while (millis() - start < 8000) {
+    while (GSM.available()) { char c = (char)GSM.read(); Serial.write(c); if (c == '>') prompt = true; }
+    if (prompt) break;
+    delay(5);
+  }
+  if (!prompt) { Serial.println("SMS error: no modem prompt"); return false; }
+
+  GSM.print(msg);
+  GSM.write(26); // Ctrl+Z sends the SMS
+  start = millis();
+  String response;
+  while (millis() - start < 30000) {
+    while (GSM.available()) { char c = (char)GSM.read(); Serial.write(c); response += c; }
+    if (response.indexOf("+CMGS:") >= 0 && response.indexOf("OK") >= 0) { Serial.println("Fault SMS sent"); return true; }
+    if (response.indexOf("ERROR") >= 0) { Serial.println("SMS error: modem rejected message"); return false; }
+    delay(5);
+  }
+  Serial.println("SMS status unknown");
+  return false;
+}
+void setupGSM() {
+  GSM.begin(GSM_BAUD, SERIAL_8N1, GSM_RX, GSM_TX); delay(2500);
+  while(GSM.available()) GSM.read(); GSM.println("AT"); delay(500); String r;
+  while(GSM.available()) r += char(GSM.read()); Serial.print(r);
+  if(r.indexOf("OK")<0) { Serial.println("GSM warning: check power, wiring, baud"); return; }
+  GSM.println("AT+CMGF=1"); delay(500); r=""; while(GSM.available()) r += char(GSM.read());
+  gsmReady = r.indexOf("OK")>=0; Serial.println(gsmReady ? "GSM ready" : "GSM SMS mode failed");
+}
+void applyRelayProtection(const FaultResult &f, float currentR, float currentY, float currentB, float currentN) {
+  if (protectionTripped) return;
+
+  // The classifier supplies the phase flags and type; measured current gates
+  // whether this cycle counts as a fault cycle.
+  bool currentConfirms = (currentR >= FAULT_CURRENT_THRESHOLD_MA || currentY >= FAULT_CURRENT_THRESHOLD_MA ||
+                          currentB >= FAULT_CURRENT_THRESHOLD_MA || currentN >= GROUND_CURRENT_THRESHOLD_MA);
+  // CHK (single phase, no ground) is abnormal on this rig and is treated as a fault.
+  bool isFault = (f.type != FAULT_NONE) && currentConfirms;
+
+  if (!isFault) { faultConfirmationCount = 0; return; }
+
+  // Count consecutive fault cycles regardless of sub-type, so a noisy
+  // LL/LLG flip cannot keep restarting the confirmation.
+  faultConfirmationCount++;
+  Serial.print("Possible fault: confirmation ");
+  Serial.print(faultConfirmationCount);
+  Serial.print("/");
+  Serial.println(FAULT_CONFIRMATION_COUNT);
+  if (faultConfirmationCount < FAULT_CONFIRMATION_COUNT) return;
+
+  String isolated = "";
+  if (f.phaseR) { digitalWrite(relayR, RELAY_ON); relayRTripped = true; isolated += "R Phase, "; }
+  if (f.phaseY) { digitalWrite(relayY, RELAY_ON); relayYTripped = true; isolated += "Y Phase, "; }
+  if (f.phaseB) { digitalWrite(relayB, RELAY_ON); relayBTripped = true; isolated += "B Phase, "; }
+  if (f.ground) { digitalWrite(relayN, RELAY_ON); relayNTripped = true; isolated += "Neutral, "; }
+  if (isolated.length() >= 2) isolated.remove(isolated.length() - 2);
+
+  if (isolated.length() == 0) { // fail-safe for an unhandled/abnormal classification
+    digitalWrite(relayR, RELAY_ON); digitalWrite(relayY, RELAY_ON);
+    digitalWrite(relayB, RELAY_ON); digitalWrite(relayN, RELAY_ON);
+    relayRTripped = relayYTripped = relayBTripped = relayNTripped = true;
+    isolated = "R Phase, Y Phase, B Phase, Neutral";
+  }
+
+  // Freeze what was seen at trip time; isolated inputs may float afterwards.
+  latchedFault = f;
+  haveLatchedFault = true;
+  protectionTripped = true;
+
+  Serial.println("========================================");
+  Serial.println("PROTECTION TRIPPED; isolated: " + isolated);
+  Serial.println("========================================");
+
+  sendFaultSMS(f, isolated); // blocking (up to ~38 s) - relays are already open
+}
+
+
 void setup()
 {
     // -------------------------------------------------
@@ -1345,40 +1397,10 @@ void setup()
     Serial.begin(115200);
 
     delay(1000);
+    mqttClient.setCallback(mqttMessageReceived);
+    setupRelays();
+    setupGSM();
 
-
-    // -------------------------------------------------
-    // I2C
-    // -------------------------------------------------
-
-    Wire.begin(
-        SDA_PIN,
-        SCL_PIN
-    );
-
-
-    // -------------------------------------------------
-    // LCD
-    // -------------------------------------------------
-
-    lcd.init();
-
-    lcd.backlight();
-
-    lcd.clear();
-
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("FAULTWATCH");
-
-
-    lcd.setCursor(0, 1);
-
-    lcd.print("STARTING...");
-
-
-    delay(1500);
 
 
     // -------------------------------------------------
@@ -1477,14 +1499,6 @@ void setup()
 
     Serial.println();
 
-    Serial.println("LCD:");
-
-    Serial.println("SDA -> GPIO 8");
-    Serial.println("SCL -> GPIO 9");
-
-
-    Serial.println();
-
     Serial.println(
         "Current unit: mA"
     );
@@ -1497,6 +1511,10 @@ void setup()
         "VCCK25 ratio: 5:1"
     );
 
+    connectWiFi();
+    if (!configPortalActive && WiFi.status() == WL_CONNECTED) {
+        connectMQTT();
+    }
 
     // =================================================
     // CURRENT CALIBRATION
@@ -1526,21 +1544,7 @@ void setup()
     Serial.println(
         "No current through ACS712 sensors."
     );
-
-
-    lcd.clear();
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("CALIBRATION");
-
-    lcd.setCursor(0, 1);
-
-    lcd.print("LOADS OFF");
-
-
     delay(3000);
-
 
     // -------------------------------------------------
     // R
@@ -1551,8 +1555,6 @@ void setup()
         offsetR,
         noiseR
     );
-
-
     // -------------------------------------------------
     // Y
     // -------------------------------------------------
@@ -1562,8 +1564,6 @@ void setup()
         offsetY,
         noiseY
     );
-
-
     // -------------------------------------------------
     // B
     // -------------------------------------------------
@@ -1585,256 +1585,84 @@ void setup()
         noiseN
     );
 
-
-    // =================================================
-    // WIFI
-    // =================================================
-
-    connectWiFi();
-    if (!configPortalActive && WiFi.status() == WL_CONNECTED) {
-        connectMQTT();
-    }
-
-
-    // =================================================
-    // READY
-    // =================================================
-
     Serial.println();
-
     Serial.println(
         "========================================"
     );
-
     Serial.println(
         " MONITOR READY"
     );
-
     Serial.println(
         "========================================"
     );
-
-
-    lcd.clear();
-
-    lcd.setCursor(0, 0);
-
-    lcd.print("MONITOR");
-
-    lcd.setCursor(0, 1);
-
-    lcd.print("READY");
-
-
-    delay(1500);
 }
-
-
 // =====================================================
 // MAIN LOOP
 // =====================================================
 
 void loop()
 {
-    // =================================================
-    // CHECK WIFI
-    // =================================================
+    static int lastPrintedType = -1;
 
+    // Wi-Fi / MQTT are serviced before and between the (slow) measurements.
     checkWiFi();
-    if (!configPortalActive && WiFi.status() == WL_CONNECTED) {
-        mqttClient.loop();
-        connectMQTT();
-    }
 
+    float currentR = 0.0f, currentY = 0.0f, currentB = 0.0f, currentN = 0.0f;
 
-    // =================================================
-    // CURRENT RMS
-    // =================================================
+    if (!relayRTripped) currentR = measureRMSCurrent(currentPinR, offsetR, noiseR);
+    checkWiFi();
+    if (!relayYTripped) currentY = measureRMSCurrent(currentPinY, offsetY, noiseY);
+    checkWiFi();
+    if (!relayBTripped) currentB = measureRMSCurrent(currentPinB, offsetB, noiseB);
+    checkWiFi();
+    if (!relayNTripped) currentN = measureRMSCurrent(currentPinN, offsetN, noiseN);
+    checkWiFi();
 
-    float currentR =
-        measureRMSCurrent(
-            currentPinR,
-            offsetR,
-            noiseR
-        );
+    float voltageR = measureRMSVoltage(voltagePinR);
+    checkWiFi();
+    float voltageY = measureRMSVoltage(voltagePinY);
+    checkWiFi();
+    float voltageB = measureRMSVoltage(voltagePinB);
+    checkWiFi();
 
+    // Live classification from this cycle's readings.
+    FaultResult live = classifyAndLocateFault(
+        currentR, currentY, currentB, currentN,
+        voltageR, voltageY, voltageB);
 
-    float currentY =
-        measureRMSCurrent(
-            currentPinY,
-            offsetY,
-            noiseY
-        );
+    // Reset-safety input: based on this cycle's sensor calculation only.
+    lastOvercurrentFaultActive =
+        live.valid && live.type != FAULT_NONE && live.type != FAULT_UNKNOWN &&
+        (currentR >= FAULT_CURRENT_THRESHOLD_MA || currentY >= FAULT_CURRENT_THRESHOLD_MA ||
+         currentB >= FAULT_CURRENT_THRESHOLD_MA || currentN >= GROUND_CURRENT_THRESHOLD_MA);
+    lastFaultSampleAt = millis();
 
+    processPendingReset(); // dashboard reset, evaluated against this fresh sample
 
-    float currentB =
-        measureRMSCurrent(
-            currentPinB,
-            offsetB,
-            noiseB
-        );
+    applyRelayProtection(live, currentR, currentY, currentB, currentN);
 
-
-    float currentN =
-        measureRMSCurrent(
-            currentPinN,
-            offsetN,
-            noiseN
-        );
-
-
-    // =================================================
-    // AC VOLTAGE RMS
-    // =================================================
-
-    float voltageR =
-        measureRMSVoltage(
-            voltagePinR
-        );
-
-
-    float voltageY =
-        measureRMSVoltage(
-            voltagePinY
-        );
-
-
-    float voltageB =
-        measureRMSVoltage(
-            voltagePinB
-        );
-
-
-    // =================================================
-    // SERIAL CURRENT
-    // =================================================
-
-    Serial.println();
-
-    Serial.println(
-        "========== AC RMS CURRENT =========="
-    );
-
-
-    Serial.print("R = ");
-    Serial.print(currentR, 1);
-    Serial.println(" mA");
-
-
-    Serial.print("Y = ");
-    Serial.print(currentY, 1);
-    Serial.println(" mA");
-
-
-    Serial.print("B = ");
-    Serial.print(currentB, 1);
-    Serial.println(" mA");
-
-
-    Serial.print("N = ");
-    Serial.print(currentN, 1);
-    Serial.println(" mA");
-
-
-    Serial.println(
-        "===================================="
-    );
-
-
-    // =================================================
-    // SERIAL VOLTAGE
-    // =================================================
-
-    Serial.println();
-
-    Serial.println(
-        "========== AC RMS VOLTAGE =========="
-    );
-
-
-    Serial.print("R = ");
-    Serial.print(voltageR, 2);
-    Serial.println(" V RMS");
-
-
-    Serial.print("Y = ");
-    Serial.print(voltageY, 2);
-    Serial.println(" V RMS");
-
-
-    Serial.print("B = ");
-    Serial.print(voltageB, 2);
-    Serial.println(" V RMS");
-
-
-    Serial.println(
-        "===================================="
-    );
-
-
-    // =================================================
-    // FAULT CLASSIFICATION + DISTANCE ESTIMATE
-    // =================================================
-
-    FaultResult fault =
-        classifyAndLocateFault(
-            currentR,
-            currentY,
-            currentB,
-            currentN,
-            voltageR,
-            voltageY,
-            voltageB
-        );
+    // While latched, report the fault captured at trip time, not a fresh
+    // classification of zeroed/isolated channels.
+    FaultResult fault = (protectionTripped && haveLatchedFault) ? latchedFault : live;
 
     sendReadingToDashboard(
-        currentR,
-        currentY,
-        currentB,
-        voltageR,
-        voltageY,
-        voltageB,
-        fault
-    );
+        currentR, currentY, currentB,
+        voltageR, voltageY, voltageB,
+        fault);
 
-    printFaultResult(fault);
+    // One compact line per cycle.
+    Serial.printf("I[mA] R=%.1f Y=%.1f B=%.1f N=%.1f | V[V] R=%.1f Y=%.1f B=%.1f%s\n",
+                  currentR, currentY, currentB, currentN,
+                  voltageR, voltageY, voltageB,
+                  protectionTripped ? " | TRIPPED" : "");
 
+    if (fault.valid && fault.type != FAULT_NONE && fault.type != FAULT_UNKNOWN) {
+        Serial.printf("FAULT %s (%s) distance = %.3f km, loop R = %.1f ohm\n",
+                      fault.typeName, fault.phaseName, fault.distanceKm, fault.loopResistanceOhm);
+    }
 
-    // =================================================
-    // LCD CURRENT
-    // =================================================
-
-    displayCurrents(
-        currentR,
-        currentY,
-        currentB,
-        currentN
-    );
-
-
-    delay(1500);
-
-
-    // =================================================
-    // LCD RMS VOLTAGE
-    // =================================================
-
-    displayVoltages(
-        voltageR,
-        voltageY,
-        voltageB
-    );
-
-
-    delay(1500);
-
-
-    // =================================================
-    // LCD FAULT RESULT
-    // =================================================
-
-    displayFaultResult(fault);
-
-
-    delay(1500);
+    if (VERBOSE_SERIAL || fault.type != FAULT_NONE || (int)fault.type != lastPrintedType) {
+        printFaultResult(fault);
+        lastPrintedType = (int)fault.type;
+    }
 }
